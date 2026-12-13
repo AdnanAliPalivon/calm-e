@@ -1,4 +1,5 @@
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
+import { restoreFile } from "@/domain/backup";
 import { update, useData, useLock } from "@/domain/store";
 import { LockSetup } from "./Lock";
 import { useClock } from "@/domain/clock";
@@ -17,6 +18,8 @@ export function Onboarding() {
   const d = useData();
   const s = d.settings;
   const [step, setStep] = useState(0);
+  const file = useRef<HTMLInputElement>(null);
+  const [restoreErr, setRestoreErr] = useState("");
   const lk = useLock();
   const { now, today } = useClock(s.location?.tz);
   const sky = useMemo(() => (s.location ? daySky(today, s.location) : null), [today, s.location]);
@@ -52,6 +55,12 @@ export function Onboarding() {
             <h1 style={{ margin: 0, font: "700 40px/1.05 var(--title)", letterSpacing: "-0.02em" }}>Calm-e</h1>
             <p className="muted" style={{ margin: "10px 0 0", fontSize: 19, lineHeight: 1.4 }}>Your day as one dial: the sky above you, your sleep, and time for what you love.</p>
             <p className="muted" style={{ margin: "14px 0 0", fontSize: 15 }}>Four short questions. Everything stays on this device.</p>
+            <input ref={file} type="file" accept="application/json,.json" hidden aria-label="Backup file" onChange={async (e) => {
+              const f = e.target.files?.[0]; e.target.value = "";
+              if (!f) return;
+              try { await restoreFile(f); } catch { setRestoreErr("That file isn’t a Calm-e backup."); }
+            }} />
+            {restoreErr && <p role="alert" style={{ color: "#c2372d", fontSize: 15, margin: "6px 0 0" }}>{restoreErr}</p>}
           </div>
         )}
         {step === 1 && (
@@ -113,6 +122,7 @@ export function Onboarding() {
           <button type="button" className="big-btn press" aria-disabled={blocked} onClick={() => { if (blocked) return; if (step === 6) finish(); else setStep(step + 1); }}>
             {step === 0 ? "Get started" : blocked ? (step === 1 ? "Type your name to continue" : "Choose a place to continue") : step === 6 ? "Open Today" : "Continue"}
           </button>
+          {step === 0 && <button type="button" className="text-btn press" onClick={() => file.current?.click()} style={{ display: "block", margin: "6px auto 0", fontSize: 15 }}>Moving from another phone?</button>}
           {step === 2 && !s.location && <button type="button" className="text-btn" onClick={() => setStep(3)} style={{ display: "block", margin: "6px auto 0", fontSize: 15 }}>Skip for now</button>}
         </div>
       </div>

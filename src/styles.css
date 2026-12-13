@@ -293,3 +293,9 @@ textarea.field { height: auto; min-height: 140px; padding: 12px 14px; line-heigh
 .lock-lost { margin-top: 18px; padding: 14px; border-radius: 16px; background: var(--card); font-size: 14px; color: var(--label2); display: grid; gap: 10px; }
 .lock-lost p { margin: 0; }
 .lock-setup .pin { margin-top: 12px; }
+.steps { margin: 0 16px; padding: 12px 16px 12px 36px; font-size: 15px; line-height: 1.4; }
+.steps li { padding: 4px 0; }
+.backup-card { display: flex; align-items: center; gap: 12px; margin: 12px 16px 0; padding: 12px 14px; border-radius: 18px; background: var(--card); box-shadow: var(--shadow); }
+.backup-card p { margin: 0; flex: 1; min-width: 0; font-size: 14px; color: var(--label2); }
+.backup-card b { display: block; color: var(--label); font-size: 15px; }
+@media (min-width: 960px) { .screen.wide > .backup-card, .screen.wide > .note { grid-column: 1 / -1; } }

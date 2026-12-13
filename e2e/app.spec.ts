@@ -372,3 +372,62 @@ test("a forgotten passcode: the answer opens it, then a new passcode is set", as
   await typePin(page, "7310");
   await expect(page.getByRole("heading", { name: /, Sam$/ })).toBeVisible();
 });
+
+test("an encrypted backup moves the journal to a new phone", async ({ page, browser }) => {
+  await page.addInitScript(() => { (navigator as any).canShare = undefined; });
+  await onboard(page);
+  await page.getByRole("link", { name: "Debrief" }).click();
+  await page.getByLabel("Heading").fill("Synthetic page to move");
+  await page.getByRole("button", { name: "Save" }).click();
+  await page.getByRole("button", { name: "Settings" }).click();
+  await page.getByRole("button", { name: "Turn on passcode" }).click();
+  await typePin(page, "4826");
+  await typePin(page, "4826");
+  await page.getByLabel("Answer", { exact: true }).fill("Testville");
+  await page.getByRole("button", { name: "Turn on passcode" }).click();
+  await expect(page.getByText("Passcode on. Your journal is now encrypted on this device.")).toBeVisible();
+  await expect(page.getByText("Never")).toBeVisible();
+  const [dl] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Back up now" }).click()]);
+  expect(dl.suggestedFilename()).toMatch(/^calm-e-backup-\d{4}-\d\d-\d\d\.json$/);
+  const path = await dl.path();
+  const text = (await import("node:fs")).readFileSync(path!, "utf8");
+  expect(text).toContain("calmeVault");
+  expect(text).not.toContain("Synthetic page to move");
+  await expect(page.locator(".sheet.open").getByText("Today", { exact: true })).toBeVisible();
+
+  // the new phone
+  const ctx = await browser.newContext();
+  const phone = await ctx.newPage();
+  await phone.goto("/");
+  await expect(phone.getByRole("button", { name: "Moving from another phone?" })).toBeVisible();
+  await phone.getByLabel("Backup file").setInputFiles(path!);
+  await expect(phone.getByRole("main", { name: "Calm-e is locked" })).toBeVisible();
+  await typePin(phone, "4826");
+  await phone.getByRole("link", { name: "Debrief" }).click();
+  await expect(phone.getByRole("list", { name: "Recent pages" }).getByText("Synthetic page to move")).toBeVisible();
+  await ctx.close();
+});
+
+test("a daily card asks for a backup until one is saved today", async ({ page }) => {
+  await page.addInitScript(() => { (navigator as any).canShare = undefined; });
+  await onboard(page);
+  await expect(page.getByRole("region", { name: "Daily backup" })).toHaveCount(0);
+  await page.getByRole("button", { name: /^Open session, 19:00 to/ }).click();
+  await page.getByRole("group", { name: "Activity for this session" }).getByRole("button", { name: "Run" }).click();
+  const card = page.getByRole("region", { name: "Daily backup" });
+  await expect(card).toBeVisible();
+  await Promise.all([page.waitForEvent("download"), card.getByRole("button", { name: "Back up" }).click()]);
+  await expect(card).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByRole("heading", { name: /, Sam$/ })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Daily backup" })).toHaveCount(0);
+});
+
+test("the page may only talk to its own site", async ({ page }) => {
+  await page.goto("/");
+  const csp = await page.locator('meta[http-equiv="Content-Security-Policy"]').getAttribute("content");
+  expect(csp).toContain("connect-src 'self'");
+  expect(csp).toContain("script-src 'self'");
+  const blocked = await page.evaluate(() => fetch("https://example.com/").then(() => false, () => true));
+  expect(blocked).toBe(true);
+});

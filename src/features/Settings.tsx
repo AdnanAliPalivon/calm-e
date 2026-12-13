@@ -1,7 +1,8 @@
 import { useMemo, useRef, useState } from "react";
-import { eraseAll, replaceAll, update, useData } from "@/domain/store";
+import { eraseAll, lastBackup, lockQuestion, update, useData } from "@/domain/store";
+import { dayKey, restoreFile, saveBackup } from "@/domain/backup";
 import { PasscodeSettings } from "./Lock";
-import { actColour, greeting, PART, sanitize, slotStarts, SLEEP_K, THEMES, uid, type PeakView, type Settings, type ThemeId } from "@/domain/model";
+import { actColour, greeting, PART, slotStarts, SLEEP_K, THEMES, uid, type PeakView, type Settings, type ThemeId } from "@/domain/model";
 import { Dial } from "@/ui/Dial";
 import { useClock } from "@/domain/clock";
 import { daySky } from "@/engines/sky";
@@ -131,21 +132,16 @@ export function SettingsSheet() {
   const [erase, setErase] = useState(false);
   const [msg, setMsg] = useState("");
   const file = useRef<HTMLInputElement>(null);
-  const exportData = () => {
-    const blob = new Blob([JSON.stringify(d, null, 2)], { type: "application/json" });
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(blob);
-    a.download = `calm-e-${new Date().toISOString().slice(0, 10)}.json`;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
-    setMsg("Saved a copy to your downloads.");
+  const last = lastBackup();
+  const backup = async () => {
+    const how = await saveBackup();
+    setMsg(how === "cancelled" ? "No backup saved." : how === "shared" ? "Backup saved where you chose." : "Backup saved to your downloads.");
   };
   const importData = async (f: File | undefined) => {
     if (!f) return;
     try {
-      const next = sanitize(JSON.parse(await f.text()));
-      replaceAll({ ...next, settings: { ...next.settings, onboarded: true } });
-      setMsg("Restored from your file.");
+      const kind = await restoreFile(f);
+      setMsg(kind === "sealed" ? "Restored. Enter the passcode of that backup to open it." : "Restored from your file.");
     } catch {
       setMsg("That file isn’t a Calm-e backup. Nothing was changed.");
     }
@@ -234,8 +230,13 @@ export function SettingsSheet() {
 
       <h3 className="section-label">Your data</h3>
       <div className="card">
-        <button type="button" className="row press" onClick={exportData} style={{ width: "100%", border: 0, background: "none", textAlign: "left", color: "var(--accent-text)" }}>Save a backup file</button>
-        <button type="button" className="row press" onClick={() => file.current?.click()} style={{ width: "100%", border: 0, background: "none", textAlign: "left", color: "var(--accent-text)" }}>Restore from a backup file</button>
+        <div className="row" style={{ display: "block" }}>
+          <span style={{ display: "block", fontWeight: 600 }}>Where it lives</span>
+          <span className="small muted">Only on this phone, inside Calm-e’s own storage in the browser. Every change is saved the moment you make it. Nothing is sent to a server.</span>
+        </div>
+        <div className="row"><span style={{ flex: 1 }}>Last backup</span><span className="muted" style={{ fontSize: 15 }}>{last ? (last === dayKey() ? "Today" : last) : "Never"}</span></div>
+        <button type="button" className="row press" onClick={backup} style={{ width: "100%", border: 0, background: "none", textAlign: "left", color: "var(--accent-text)", fontWeight: 600 }}>Back up now</button>
+        <button type="button" className="row press" onClick={() => file.current?.click()} style={{ width: "100%", border: 0, background: "none", textAlign: "left", color: "var(--accent-text)" }}>Restore from a backup</button>
         <input ref={file} type="file" accept="application/json,.json" hidden onChange={(e) => { importData(e.target.files?.[0]); e.target.value = ""; }} />
         {!erase ? (
           <button type="button" className="row press" onClick={() => setErase(true)} style={{ width: "100%", border: 0, background: "none", textAlign: "left", color: "#c2372d" }}>Erase everything…</button>
@@ -247,7 +248,13 @@ export function SettingsSheet() {
           </div>
         )}
       </div>
-      <p className="note" aria-live="polite">{msg || "Everything stays on this device. Nothing is sent to a server. Animations follow your Reduce Motion setting."}</p>
+      <p className="note" aria-live="polite">{msg || (lockQuestion() ? "Backups are encrypted: they open only with your passcode or your answer." : "Turn on the passcode above to encrypt your backups too.")}</p>
+      <h3 className="section-label">Moving to a new phone</h3>
+      <ol className="card steps">
+        <li>Here, tap <b>Back up now</b> and choose <b>AirDrop</b> to your new phone, or save it to <b>Files › iCloud Drive</b>.</li>
+        <li>On the new phone, open Calm-e and tap <b>Moving from another phone?</b> on the first screen.</li>
+        <li>Pick the backup file{lockQuestion() ? ", then enter your passcode" : ""}. Everything is back.</li>
+      </ol>
     </>
   );
 }

@@ -5,6 +5,7 @@ import { daySky, moonAltitude, moonNow, moonShows, sunAltitude } from "@/engines
 import { useClock } from "@/domain/clock";
 import { update, useData, useT } from "@/domain/store";
 import { PageHead } from "@/ui/PageHead";
+import { BackupNudge } from "./BackupNudge";
 import { TOTAL, useTimer } from "@/domain/timer";
 import { actColour, beadsOn, FOCUS, greeting, hm, PART, setBead, slotAt, slotStarts, SLEEP_K, uid, type Activity, type BeadState } from "@/domain/model";
 import { Guide } from "./Guide";
@@ -97,6 +98,7 @@ export function Today() {
         <button type="button" className="icon-btn press" onClick={() => setSheet("history")} aria-label={t("history")}>
           <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M3 15V9M9 19V5M15 15v-4M21 19V8" /></svg>
         </button>} />
+      <BackupNudge />
 
       <div className="col">
         <section className="plate rise" style={{ animationDelay: ".06s" }} aria-label="Your day">

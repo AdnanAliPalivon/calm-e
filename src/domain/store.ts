@@ -88,11 +88,49 @@ export function replaceAll(next: Data) {
   notify();
 }
 
+// ---- backups ----
+const BACKUP = "calme:backup";
+/** The day of the last backup saved off this phone, if any. */
+export function lastBackup(): string | null {
+  try { return JSON.parse(localStorage.getItem(BACKUP) ?? "null")?.day ?? null; } catch { return null; }
+}
+export function markBackedUp(day: string) {
+  localStorage.setItem(BACKUP, JSON.stringify({ day }));
+  notify();
+}
+
+/**
+ * Everything, as a backup file. With the passcode on, the file is the sealed
+ * vault itself, so it can only be opened with the passcode or the answer.
+ */
+export async function backupText(): Promise<{ text: string; sealed: boolean }> {
+  await sealing;
+  if (vault) return { text: JSON.stringify(vault), sealed: true };
+  return { text: JSON.stringify(data), sealed: false };
+}
+
+/** Restore from a backup file. A sealed one replaces everything and opens with its own passcode. */
+export function restoreText(text: string): "sealed" | "plain" {
+  const parsed = JSON.parse(text);
+  if (isVault(parsed)) {
+    vault = parsed; key = null; lock = "locked"; data = defaults();
+    localStorage.setItem(KEY, JSON.stringify(parsed));
+    lockChanged();
+    return "sealed";
+  }
+  if (!parsed || typeof parsed !== "object" || !("settings" in parsed)) throw new Error("not a Calm-e backup");
+  const next = sanitize(parsed);
+  data = { ...next, settings: { ...next.settings, onboarded: true } };
+  save();
+  notify();
+  return "plain";
+}
+
 /** Erase everything on this device, lock included. */
 export function eraseAll() {
   vault = null; key = null; lock = "none";
   data = defaults();
-  try { localStorage.removeItem(KEY); localStorage.removeItem("calme:timer"); localStorage.removeItem(TRIES); } catch { /* */ }
+  try { localStorage.removeItem(KEY); localStorage.removeItem("calme:timer"); localStorage.removeItem(TRIES); localStorage.removeItem(BACKUP); } catch { /* */ }
   notify();
 }
 
