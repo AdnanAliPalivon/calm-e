@@ -68,6 +68,8 @@ export function Debrief() {
   const openPages = openDay ? entries.filter((e) => e.date === openDay).sort((a, b) => a.at - b.at) : [];
   const recent = [...entries].sort((a, b) => b.at - a.at);
   const [more, setMore] = useState(false);
+  const [openPage, setOpenPage] = useState<string | null>(null);
+  const page = entries.find((e) => e.id === openPage) ?? null;
   const t = useT();
   const k = KINDS.find((x) => x[0] === kind)!;
 
@@ -168,16 +170,19 @@ export function Debrief() {
         <>
           <h2 className="section-label">{t("pages")} · {recent.length}</h2>
           <div className="jlist" role="list" aria-label="Recent pages">
-            {recent.slice(0, 3).map((e, i) => <JCard key={e.id} e={e} today={today} i={i} onOpen={() => setOpenDay(e.date)} />)}
+            {recent.slice(0, 3).map((e, i) => <JCard key={e.id} e={e} today={today} i={i} onOpen={() => setOpenPage(e.id)} />)}
             {recent.length > 3 && (
               <>
-                {more && recent.slice(3).map((e, i) => <JCard key={e.id} e={e} today={today} i={i} onOpen={() => setOpenDay(e.date)} />)}
+                {more && recent.slice(3).map((e, i) => <JCard key={e.id} e={e} today={today} i={i} onOpen={() => setOpenPage(e.id)} />)}
                 <Pull open={more} n={recent.length - 3} onChange={setMore} />
               </>
             )}
           </div>
         </>
       )}
+      <Sheet open={page != null} title={page ? (dayNumber(today) - dayNumber(page.date) === 0 ? "Today" : niceDate(page.date)) : "Page"} onClose={() => setOpenPage(null)}>
+        {page && <div style={{ padding: "6px 16px 0" }}><Page e={page} full onDelete={() => setOpenPage(null)} /></div>}
+      </Sheet>
     </main>
   );
 }
@@ -243,20 +248,24 @@ function Feel({ name, words, value, onChange, track }: { name: string; words: st
 
 const KIND_NAME: Record<string, string> = Object.fromEntries(KINDS.map(([id, label]) => [id, label]));
 
-function Page({ e }: { e: Entry }) {
+function Page({ e, full, onDelete }: { e: Entry; full?: boolean; onDelete?: () => void }) {
   const t = new Date(e.at);
+  const time = `${String(t.getHours()).padStart(2, "0")}:${String(t.getMinutes()).padStart(2, "0")}`;
   return (
-    <article className="card" style={{ margin: "0 0 12px", padding: 14 }}>
-      <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-        {(e.mood > 0 || e.energy > 0) && <Face mood={e.mood} energy={e.energy} size={40} />}
+    <article className="card" style={{ margin: "0 0 12px", padding: full ? 18 : 14 }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+        {(e.mood > 0 || e.energy > 0) && <Face mood={e.mood} energy={e.energy} size={full ? 56 : 40} />}
         <div style={{ flex: 1, minWidth: 0 }}>
-          <div style={{ fontWeight: 600 }}>{e.kind === "note" ? "Note" : KIND_NAME[e.type] ?? "Journal"}</div>
-          <div className="small muted">{`${String(t.getHours()).padStart(2, "0")}:${String(t.getMinutes()).padStart(2, "0")}`}{e.mood ? ` · ${MOODS[e.mood - 1]}` : ""}{e.energy ? ` · ${ENERGY[e.energy - 1].toLowerCase()} energy` : ""}</div>
+          <div className="jkind">{e.kind === "note" ? "Note" : KIND_NAME[e.type] ?? "Journal"} · {time}</div>
+          <div className="feel-chips">
+            <span style={{ background: e.mood ? faceColour(e.mood) : "var(--fill)" }}>Mood: {e.mood ? MOODS[e.mood - 1] : "not noted"}</span>
+            <span>Energy: {e.energy ? ENERGY[e.energy - 1] : "not noted"}</span>
+          </div>
         </div>
       </div>
-      {e.title && <h3 style={{ margin: "10px 0 0", font: "600 20px/1.25 var(--title)" }}>{e.title}</h3>}
-      {e.text && <p style={{ whiteSpace: "pre-wrap", margin: "10px 0 0", fontSize: 16, lineHeight: 1.45 }}>{e.text}</p>}
-      <button type="button" className="text-btn" style={{ fontSize: 13, color: "var(--label3)", minHeight: 32, marginTop: 4 }} onClick={() => update((d) => ({ ...d, entries: d.entries.filter((x) => x.id !== e.id) }))}>Delete this page</button>
+      {e.title && <h3 style={{ margin: "14px 0 0", font: `600 ${full ? 24 : 20}px/1.25 var(--title)` }}>{e.title}</h3>}
+      {e.text && <p style={{ whiteSpace: "pre-wrap", margin: "8px 0 0", fontSize: 17, lineHeight: 1.5 }}>{e.text}</p>}
+      <button type="button" className="text-btn" style={{ fontSize: 13, color: "var(--label3)", minHeight: 32, marginTop: 8 }} onClick={() => { update((d) => ({ ...d, entries: d.entries.filter((x) => x.id !== e.id) })); onDelete?.(); }}>Delete this page</button>
     </article>
   );
 }

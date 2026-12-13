@@ -30,7 +30,7 @@ export interface DialProps {
   work: { from: number; to: number; colour: string; band: boolean } | null;
   /** sunrise, sunset, sun and moon breathe with light */
   glow: boolean;
-  /** the moon from the engine: its phase, how much is lit, and its place on the dial (minute of the day) */
+  /** the moon, when it can be seen: its phase, how much is lit, and its place on the dial (minute of the day) */
   moon: { phase: number; lit: number; m: number } | null;
   /** the sun's altitude now, from the engine (degrees) */
   sunAlt: number | null;
@@ -308,12 +308,12 @@ function DialImpl(p: DialProps) {
             <circle cx={orb.x} cy={orb.y} r={9} fill={core} stroke={ring} strokeWidth={2} />
           </g>
         );
-      })() : (
+      })() : p.moon ? null : (
         <g pointerEvents="none"><circle cx={orb.x} cy={orb.y} r={14} fill="url(#nightGlow)" className={p.glow ? "breathe" : undefined} /><circle cx={orb.x} cy={orb.y} r={4.5} fill="#ffffff" /></g>
       ))}
       {p.moon && (() => {
-        // Always drawn, where the moon really is: on the bright day sky it shows as a pale disc.
-        const q = P(p.moon.m, 100), lit = p.moon.lit;
+        // Drawn only while it is up and the sky is dark; it rides the hand of the clock as the sun does by day.
+        const q = P(p.moon.m, 86), lit = p.moon.lit;
         return (
           <g pointerEvents="none" aria-hidden="true">
             <circle cx={q.x} cy={q.y} r={12 + 6 * lit} fill="url(#nightGlow)" className={p.glow ? "breathe" : undefined} style={{ opacity: 0.3 + 0.6 * lit, animationDuration: "5s" }} />

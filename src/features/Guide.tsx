@@ -20,20 +20,20 @@ export interface GuideProps {
 /** What each part of the dial means, as small illustrated cards, with today's times from the engine. */
 export function Guide({ sky: s, place, now, sleep, work, play, colours: c, moon }: GuideProps) {
   const cards: { key: string; art: ReactElement; title: string; time: string; text: string }[] = [
-    { key: "day", art: <SkyArt id="gd" from="#f7eed4" to="#efc07c" sun />, title: "Daylight", time: s ? (T(s.sunrise, s.sunset) ? `${T(s.sunrise, s.sunset)} · ${duration(s.dayLength)}` : s.polar === "day" ? "All day" : "None today") : "—", text: "The bright part of the sky disc. Grows in summer." },
-    { key: "civil", art: <SkyArt id="gc" from="#c7836a" to="#4a3f5c" horizon />, title: "Twilight", time: s ? [T(s.civilDawn, s.sunrise), T(s.sunset, s.civilDusk)].filter(Boolean).join(" · ") || "None today" : "—", text: "Sun just below the horizon. Light enough without a headlamp." },
-    { key: "astro", art: <SkyArt id="ga" from="#2b4a52" to="#0f2423" stars={3} />, title: "Deep twilight", time: s ? [T(s.astroDawn, s.civilDawn), T(s.civilDusk, s.astroDusk)].filter(Boolean).join(" · ") || "None today" : "—", text: "Faint light; stars come out." },
-    { key: "night", art: <SkyArt id="gn" from="#0b1e1b" to="#07150f" stars={6} />, title: "Night", time: s ? T(s.astroDusk, s.astroDawn) ?? (s.polar === "night" ? "All day" : "Never fully dark") : "—", text: "Full dark, at the bottom of the dial." },
-    { key: "rise", art: <EventArt rise />, title: "Sunrise", time: s?.sunrise != null ? hm(s.sunrise) : "—", text: "Gold marker with an up tick. Glows in the hour before." },
-    { key: "set", art: <EventArt />, title: "Sunset", time: s?.sunset != null ? hm(s.sunset) : "—", text: "Amber marker with a down tick. Glows as it nears." },
-    { key: "sun", art: <SunArt />, title: "The sun", time: "By day", text: "Moves with the time. Brighter when it’s high." },
-    { key: "moon", art: <MoonArt phase={moon?.phase ?? 135} />, title: moon ? moonName(moon.phase) : "The moon", time: moon ? `${Math.round(moon.lit * 100)}% lit tonight` : "By night", text: "Always on the dial, where it really is, in its real phase." },
-    { key: "sleep", art: <RingArt colour={c.sleep} />, title: "Sleep", time: `${hm(sleep[0])}–${hm(sleep[1])} · ${duration(span(sleep[0], sleep[1]))}`, text: "The band on the outer ring." },
-    { key: "work", art: <RingArt colour={c.work} thin />, title: "Work", time: `${hm(work[0])}–${hm(work[1])} · ${duration(span(work[0], work[1]))}`, text: "Wake-up to play. Beads here only if you turn them on." },
-    { key: "beads", art: <BeadsArt colour={c.play} />, title: "Beads", time: `Play ${hm(play[0])}–${hm(play[1])}`, text: "25 min each. Faded planned, solid done, dashed red missed." },
-    { key: "done", art: <RingArt colour={c.act} inner />, title: "Done ring", time: "Today", text: "Each finished session, at the time you did it." },
     { key: "now", art: <NowArt />, title: "Now", time: hm(now), text: "The dark line crosses both rings." },
     { key: "timer", art: <TimerArt colour={c.act} />, title: "Timer", time: "25 minutes", text: "Tap the centre to start or pause. The hand counts it down." },
+    { key: "beads", art: <BeadsArt colour={c.play} />, title: "Beads", time: `Play ${hm(play[0])}–${hm(play[1])}`, text: "25 min each. Faded planned, solid done, dashed red missed." },
+    { key: "done", art: <RingArt colour={c.act} inner />, title: "Done ring", time: "Today", text: "Each finished session, at the time you did it." },
+    { key: "sleep", art: <RingArt colour={c.sleep} />, title: "Sleep", time: `${hm(sleep[0])}–${hm(sleep[1])} · ${duration(span(sleep[0], sleep[1]))}`, text: "The band on the outer ring." },
+    { key: "work", art: <RingArt colour={c.work} thin />, title: "Work", time: `${hm(work[0])}–${hm(work[1])} · ${duration(span(work[0], work[1]))}`, text: "Wake-up to play. Beads here only if you turn them on." },
+    { key: "sun", art: <SunArt />, title: "The sun", time: "By day", text: "Moves with the time. Brighter when it’s high." },
+    { key: "moon", art: <MoonArt phase={moon?.phase ?? 135} />, title: moon ? moonName(moon.phase) : "The moon", time: moon ? `${Math.round(moon.lit * 100)}% lit tonight` : "By night", text: "Rides the clock hand while it’s up and the sky is dark, in its real phase." },
+    { key: "rise", art: <EventArt rise />, title: "Sunrise", time: s?.sunrise != null ? hm(s.sunrise) : "—", text: "Gold marker with an up tick. Glows in the hour before." },
+    { key: "set", art: <EventArt />, title: "Sunset", time: s?.sunset != null ? hm(s.sunset) : "—", text: "Amber marker with a down tick. Glows as it nears." },
+    { key: "day", art: <SkyArt id="gd" from="#f7eed4" to="#efc07c" sun />, title: "Daylight", time: s ? (T(s.sunrise, s.sunset) ? `${T(s.sunrise, s.sunset)} · ${duration(s.dayLength)}` : s.polar === "day" ? "All day" : "None today") : "—", text: "The bright part of the sky disc. Grows in summer." },
+    { key: "night", art: <SkyArt id="gn" from="#0b1e1b" to="#07150f" stars={6} />, title: "Night", time: s ? T(s.astroDusk, s.astroDawn) ?? (s.polar === "night" ? "All day" : "Never fully dark") : "—", text: "Full dark, at the bottom of the dial." },
+    { key: "civil", art: <SkyArt id="gc" from="#c7836a" to="#4a3f5c" horizon />, title: "Twilight", time: s ? [T(s.civilDawn, s.sunrise), T(s.sunset, s.civilDusk)].filter(Boolean).join(" · ") || "None today" : "—", text: "Sun just below the horizon. Light enough without a headlamp." },
+    { key: "astro", art: <SkyArt id="ga" from="#2b4a52" to="#0f2423" stars={3} />, title: "Deep twilight", time: s ? [T(s.astroDawn, s.civilDawn), T(s.civilDusk, s.astroDusk)].filter(Boolean).join(" · ") || "None today" : "—", text: "Faint light; stars come out." },
   ];
   return (
     <>

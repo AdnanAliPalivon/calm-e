@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { update, useData, useT } from "@/domain/store";
 import { useClock } from "@/domain/clock";
-import { actColour, addDays, dayNumber, isDateKey, niceDate, uid, workedDays, type Peak } from "@/domain/model";
+import { workOnPeak, actColour, addDays, dayNumber, isDateKey, niceDate, uid, workedDays, type Peak } from "@/domain/model";
 import { Sheet } from "@/ui/Sheet";
 import { PageHead } from "@/ui/PageHead";
 import { AscentScene, GOAL_COLOURS, MapScene, RangeScene, type Goal } from "./PeakScenes";
@@ -17,7 +17,7 @@ export function Peaks() {
   const patch = (id: string, f: Partial<Peak>) => update((d) => ({ ...d, peaks: d.peaks.map((x) => (x.id === id ? { ...x, ...f } : x)) }));
   const theme = settings.theme, view = settings.peakView;
   const [sel, setSel] = useState<string | null>(null);
-  const { today } = useClock(settings.location?.tz);
+  const { today, now } = useClock(settings.location?.tz);
   const [adding, setAdding] = useState(false);
   const [name, setName] = useState("");
   const [date, setDate] = useState<string>(() => addDays(today, 60));
@@ -46,7 +46,7 @@ export function Peaks() {
     </div>
   );
   const workedToday = (p: Peak) => workedDays(data, p).has(today);
-  const tickToday = (p: Peak) => update((d) => ({ ...d, peaks: d.peaks.map((x) => (x.id === p.id ? { ...x, days: x.days.includes(today) ? x.days.filter((k) => k !== today) : [...x.days, today] } : x)) }));
+  const tickToday = (p: Peak) => update((d) => workOnPeak(d, p.id, today, now));
   const viaAct = (p: Peak) => !!p.act && data.log.some((x) => x.act === p.act && x.date === today);
   const todayBtn = (p: Peak, wide?: boolean) => {
     const on = workedToday(p), locked = viaAct(p);
@@ -54,7 +54,7 @@ export function Peaks() {
       <button type="button" className="worked press" aria-pressed={on} disabled={locked} onClick={() => tickToday(p)} style={{ width: wide ? "100%" : undefined }}
         aria-label={`Worked on ${p.name} today`}>
         <svg aria-hidden="true" width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><path d="M3 8.5l3.2 3L13 4.5" /></svg>
-        {on ? (locked ? `Done today · ${acts.find((a) => a.id === p.act)?.name ?? ""}` : "Worked on it today") : "Worked on it today?"}
+        {(() => { const an = acts.find((a) => a.id === p.act)?.name; return on ? (locked ? `Done today · ${an ?? ""} bead` : "Worked on it today") : an ? `Did ${an} today?` : "Worked on it today?"; })()}
       </button>
     );
   };

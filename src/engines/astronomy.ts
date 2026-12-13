@@ -77,22 +77,19 @@ export function moonNow(at: Date): { phase: number; lit: number } {
   return { phase: A.MoonPhase(at), lit: A.Illumination(A.Body.Moon, at).phase_fraction };
 }
 
-/**
- * Where the moon belongs on a 24-hour dial: the clock time at which the sun
- * stands where the moon stands now. From the two hour angles; `now` is the
- * current minute of the local day, where the sun is drawn.
- */
-export function moonClock(at: Date, p: Place, now: number): number {
-  const o = obs(p);
-  let d = A.HourAngle(A.Body.Moon, at, o) - A.HourAngle(A.Body.Sun, at, o);
-  if (d > 12) d -= 24;
-  if (d <= -12) d += 24;
-  return ((Math.round(now + d * 60) % 1440) + 1440) % 1440;
-}
-
 /** The sun's altitude above the horizon now, in degrees. */
 export function sunAltitude(at: Date, p: Place): number {
   const o = obs(p);
   const eq = A.Equator(A.Body.Sun, at, o, true, true);
   return A.Horizon(at, o, eq.ra, eq.dec, "normal").altitude;
 }
+
+/** The moon's altitude above the horizon now, in degrees. */
+export function moonAltitude(at: Date, p: Place): number {
+  const o = obs(p);
+  const eq = A.Equator(A.Body.Moon, at, o, true, true);
+  return A.Horizon(at, o, eq.ra, eq.dec, "normal").altitude;
+}
+
+/** The moon is drawn only when you could see it: above the horizon while the sun is down. */
+export const moonShows = (moonAlt: number, sunAlt: number) => moonAlt > 0 && sunAlt < 0;

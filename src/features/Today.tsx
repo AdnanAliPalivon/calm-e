@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Dial, type DialSlot } from "@/ui/Dial";
 import { Sheet } from "@/ui/Sheet";
-import { daySky, moonClock, moonNow, sunAltitude } from "@/engines/sky";
+import { daySky, moonAltitude, moonNow, moonShows, sunAltitude } from "@/engines/sky";
 import { useClock } from "@/domain/clock";
 import { update, useData, useT } from "@/domain/store";
 import { PageHead } from "@/ui/PageHead";
@@ -21,8 +21,10 @@ export function Today() {
   const { now, today } = useClock(s.location?.tz);
   const sky = useMemo(() => (s.location ? daySky(today, s.location) : null), [today, s.location]);
   // The moon and the sun's height, from the engine, refreshed with the clock.
-  const moon = useMemo(() => ({ ...moonNow(new Date()), m: s.location ? moonClock(new Date(), s.location, now) : (now + 720) % 1440 }), [now, s.location]);
   const sunAlt = useMemo(() => (s.location ? sunAltitude(new Date(), s.location) : null), [now, s.location]);
+  const moon = useMemo(() => ({ ...moonNow(new Date()), m: now }), [now]);
+  // Like the real sky: the moon shows only while it is up and the sun is down, on the hand of the clock.
+  const moonUp = useMemo(() => (s.location && sunAlt != null ? moonShows(moonAltitude(new Date(), s.location), sunAlt) : false), [now, s.location, sunAlt]);
   const timer = useTimer();
   const [sel, setSel] = useState<number | null>(null);
   const [sheet, setSheet] = useState<null | "guide" | "history">(null);
@@ -91,7 +93,7 @@ export function Today() {
 
   return (
     <main className="screen wide" aria-labelledby="today-title">
-      <PageHead id="today-title" kicker={dateLine} title={greeting(date.getHours(), s.name, s.greet, t)} actions={
+      <PageHead id="today-title" kicker={dateLine} title={greeting(date.getHours(), s.name, s.greetOwn ? s.greet : "", t)} actions={
         <button type="button" className="icon-btn press" onClick={() => setSheet("history")} aria-label={t("history")}>
           <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M3 15V9M9 19V5M15 15v-4M21 19V8" /></svg>
         </button>} />
@@ -108,7 +110,7 @@ export function Today() {
             sleepColour={actColour(theme, SLEEP_K)}
             work={{ from: s.sleepEnd, to: s.playStart, colour: part.work, band: !s.workBeads }}
             glow={s.glow}
-            moon={moon}
+            moon={moonUp ? moon : null}
             sunAlt={sunAlt}
             slots={slots}
             sel={sel}

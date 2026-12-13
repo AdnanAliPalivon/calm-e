@@ -265,3 +265,8 @@ textarea.field { height: auto; min-height: 140px; padding: 12px 14px; line-heigh
 .jface { flex: none; }
 .pull { display: flex; flex-direction: column; align-items: center; gap: 6px; width: 100%; padding: 6px 0 10px; border: 0; background: none; color: var(--label2); font-size: 13px; font-weight: 600; cursor: grab; }
 .pull .grabber { width: 40px; height: 5px; border-radius: 3px; background: var(--label3); opacity: .6; }
+.day-card { overflow: visible; }
+.day-preview { position: sticky; top: 0; z-index: 3; display: grid; place-items: center; padding: 10px 0 6px; background: var(--sheet); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); border-radius: 18px 18px 0 0; }
+.day-preview .dial { width: min(220px, 60vw); height: auto; pointer-events: none; }
+.feel-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+.feel-chips span { font-size: 13px; font-weight: 600; padding: 3px 9px; border-radius: 999px; background: var(--fill); color: #2a2a22; }

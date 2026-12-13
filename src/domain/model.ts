@@ -81,7 +81,9 @@ export interface Settings {
   moonPhase: boolean;
   /** "en", or "wbl" for Wakhi */
   lang: Lang;
-  /** your own greeting; empty greets by the time of day */
+  /** greet in your own words instead of by the time of day */
+  greetOwn: boolean;
+  /** your own greeting words; when empty, greets by the time of day */
   greet: string;
 }
 
@@ -119,7 +121,7 @@ export const FOCUS: Activity = { id: "focus", name: "Focus", k: -1 };
 export function defaults(): Data {
   return {
     v: 1,
-    settings: { name: "", location: null, sleepStart: 1350, sleepEnd: 360, playStart: 1050, playEnd: 1350, theme: "citrine", onboarded: false, peakView: "range", workBeads: false, glow: true, moonPhase: true, lang: "en", greet: "" },
+    settings: { name: "", location: null, sleepStart: 1350, sleepEnd: 360, playStart: 1050, playEnd: 1350, theme: "citrine", onboarded: false, peakView: "range", workBeads: false, glow: true, moonPhase: true, lang: "en", greetOwn: false, greet: "" },
     acts: DEFAULT_ACTS,
     plan: {},
     planLog: {},
@@ -273,6 +275,7 @@ export function sanitize(raw: unknown): Data {
     name: str(s.name, 40).trim(),
     lang: s.lang === "wbl" ? "wbl" : "en",
     greet: str(s.greet, 40).trim(),
+    greetOwn: s.greetOwn === true || (s.greetOwn === undefined && !!str(s.greet, 40).trim()),
     location: loc && typeof loc.lat === "number" && typeof loc.lon === "number" && typeof loc.tz === "string" && Math.abs(loc.lat) <= 90 && Math.abs(loc.lon) <= 180
       ? { name: str(loc.name, 120) || "My location", lat: loc.lat, lon: loc.lon, tz: loc.tz } : null,
     sleepStart: num(s.sleepStart, 0, 1439, d.settings.sleepStart),
@@ -352,4 +355,22 @@ export function workedDays(d: Pick<Data, "log">, p: Peak): Set<string> {
 export function greeting(hour: number, name: string, custom = "", t: (k: WordKey) => string = (k) => WORDS[k]) {
   const g = custom.trim() || t(hour < 5 ? "night" : hour < 12 ? "morning" : hour < 17 ? "afternoon" : "evening");
   return name ? `${g}, ${name}` : g;
+}
+
+/**
+ * "I worked on this peak today." A peak linked to an activity marks the first
+ * open bead of that activity done (or logs a session when none is planned), so
+ * the dial and history show it too. A peak with no activity is ticked, or unticked.
+ */
+export function workOnPeak(d: Data, id: string, today: DateKey, now: number): Data {
+  const p = d.peaks.find((x) => x.id === id);
+  if (!p) return d;
+  if (!p.act) {
+    const days = p.days.includes(today) ? p.days.filter((k) => k !== today) : [...p.days, today];
+    return { ...d, peaks: d.peaks.map((x) => (x.id === id ? { ...x, days } : x)) };
+  }
+  if (d.log.some((x) => x.act === p.act && x.date === today)) return d;
+  const open = beadsOn(d, today, today).find((b) => b.act === p.act && b.state == null);
+  if (open) return setBead(d, today, open.m, p.act, "done");
+  return { ...d, log: [...d.log, { date: today, at: now, act: p.act, slot: null }] };
 }

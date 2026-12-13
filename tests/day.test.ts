@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { beadsOn, defaults, setLength, setWake, moveBoundary, playLen, playSlots, sanitize, setBead, sleepLen, slotStarts, windowSlots, workLen, workedDays, workSlots, type Data } from "@/domain/model";
-import { moonClock, moonName, moonNow } from "@/engines/sky";
+import { beadsOn, defaults, setLength, setWake, workOnPeak, moveBoundary, playLen, playSlots, sanitize, setBead, sleepLen, slotStarts, windowSlots, workLen, workedDays, workSlots, type Data } from "@/domain/model";
+import { moonAltitude, moonName, moonNow, moonShows } from "@/engines/sky";
 
 const base = () => defaults().settings;
 const total = (s: ReturnType<typeof base>) => sleepLen(s) + workLen(s) + playLen(s);
@@ -76,25 +76,6 @@ describe("moon", () => {
   });
 });
 
-describe("where the moon is on the dial", () => {
-  const seattle = { name: "Seattle", lat: 47.6062, lon: -122.3321, tz: "America/Los_Angeles" };
-  const gap = (a: number, b: number) => Math.min(Math.abs(a - b), 1440 - Math.abs(a - b));
-  it("a full moon sits opposite the sun", () => {
-    const at = new Date("2024-01-25T17:54:00Z"); // 09:54 in Seattle
-    expect(gap(moonClock(at, seattle, 594), (594 + 720) % 1440)).toBeLessThan(45);
-  });
-  it("a waxing crescent trails the sun, so it sets after sunset", () => {
-    const at = new Date("2024-02-12T22:00:00Z"); // 14:00 in Seattle, moon about 3 days old
-    const lag = (840 - moonClock(at, seattle, 840) + 1440) % 1440;
-    expect(lag).toBeGreaterThan(90);
-    expect(lag).toBeLessThan(300);
-  });
-  it("a new moon sits with the sun", () => {
-    const at = new Date("2024-02-09T22:59:00Z"); // 14:59 in Seattle
-    expect(gap(moonClock(at, seattle, 899), 899)).toBeLessThan(45);
-  });
-});
-
 describe("the day editor: wake-up and three lengths", () => {
   const base = defaults().settings; // sleep 22:30–06:00, work 06:00–17:30, play 17:30–22:30
   const total = (s: typeof base) => sleepLen(s) + workLen(s) + playLen(s);
@@ -126,5 +107,40 @@ describe("the day editor: wake-up and three lengths", () => {
   it("moving wake-up moves the whole day and keeps the lengths", () => {
     const s = setWake(base, 7 * 60);
     expect([s.sleepEnd, s.playStart, s.sleepStart, s.playEnd]).toEqual([420, 1110, 1410, 1410]);
+  });
+});
+
+describe("working on a peak linked to an activity", () => {
+  const day = "2026-12-13" as const;
+  const base = (): Data => ({ ...defaults(), plan: { 1050: "run", 1080: "run", 1140: "guitar" }, peaks: [{ id: "p", name: "Marathon", date: "2027-04-19", set: "2026-10-01", days: [], act: "run" }] });
+  it("marks the next open bead of that activity done, so the dial and history show it", () => {
+    const d = workOnPeak(base(), "p", day, 1000);
+    expect(beadsOn(d, day, day).filter((b) => b.state === "done").map((b) => b.m)).toEqual([1050]);
+    expect(workedDays(d, d.peaks[0]).has(day)).toBe(true);
+    const d2 = workOnPeak(d, "p", day, 1100);
+    expect(beadsOn(d2, day, day).filter((b) => b.state === "done").map((b) => b.m)).toEqual([1050]);
+  });
+  it("logs a session when no bead of it is planned", () => {
+    const d = workOnPeak({ ...base(), plan: {} }, "p", day, 600);
+    expect(d.log).toEqual([{ date: day, at: 600, act: "run", slot: null }]);
+  });
+  it("a peak with no activity is just ticked, and ticks off again", () => {
+    const d0 = { ...base(), peaks: [{ ...base().peaks[0], act: null }] };
+    const d = workOnPeak(d0, "p", day, 600);
+    expect(d.peaks[0].days).toEqual([day]);
+    expect(workOnPeak(d, "p", day, 600).peaks[0].days).toEqual([]);
+  });
+});
+
+describe("when the moon is drawn", () => {
+  const seattle = { name: "Seattle", lat: 47.6062, lon: -122.3321, tz: "America/Los_Angeles" };
+  it("a full moon is up at midnight and down at mid-morning", () => {
+    expect(moonAltitude(new Date("2024-01-26T08:00:00Z"), seattle)).toBeGreaterThan(20); // 00:00 local
+    expect(moonAltitude(new Date("2024-01-25T18:30:00Z"), seattle)).toBeLessThan(0); // 10:30 local
+  });
+  it("shows only when it is up and the sun is down", () => {
+    expect(moonShows(30, -12)).toBe(true);
+    expect(moonShows(30, 15)).toBe(false);
+    expect(moonShows(-5, -30)).toBe(false);
   });
 });

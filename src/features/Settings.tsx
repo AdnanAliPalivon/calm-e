@@ -1,6 +1,10 @@
-import { useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { replaceAll, update, useData } from "@/domain/store";
-import { actColour, defaults, greeting, sanitize, THEMES, uid, type PeakView, type Settings, type ThemeId } from "@/domain/model";
+import { actColour, defaults, greeting, PART, sanitize, slotStarts, SLEEP_K, THEMES, uid, type PeakView, type Settings, type ThemeId } from "@/domain/model";
+import { Dial } from "@/ui/Dial";
+import { useClock } from "@/domain/clock";
+import { daySky } from "@/engines/sky";
+import { TOTAL } from "@/domain/timer";
 import { DayBudget } from "@/ui/DayBudget";
 import { LANGS, translate, WORDS, type WordKey } from "@/domain/words";
 import { PlaceSearch } from "@/ui/PlaceSearch";
@@ -99,10 +103,29 @@ function Choice<T extends string>({ label, value, options, onPick }: { label: st
   );
 }
 
+/** A small live dial that stays in view while you set your day. */
+function DayPreview() {
+  const d = useData();
+  const s = d.settings;
+  const { now, today } = useClock(s.location?.tz);
+  const sky = useMemo(() => (s.location ? daySky(today, s.location) : null), [today, s.location]);
+  const acts = new Map(d.acts.map((a) => [a.id, a]));
+  const slots = slotStarts(s).map((m) => { const a = acts.get(d.plan[m]); return { m, name: a?.name ?? "Open", colour: a ? actColour(s.theme, a.k) : null, state: null }; });
+  return (
+    <div className="day-preview" aria-hidden="true">
+      <Dial theme={s.theme} sky={sky} now={now} sleepStart={s.sleepStart} sleepEnd={s.sleepEnd} sleepColour={actColour(s.theme, SLEEP_K)}
+        work={{ from: s.sleepEnd, to: s.playStart, colour: PART[s.theme].work, band: !s.workBeads }} glow={false} moon={null} sunAlt={null}
+        slots={slots} sel={null} focus={[]} timer={{ left: TOTAL, total: TOTAL, running: false, name: "", colour: actColour(s.theme, 0) }} onPick={noop} onToggle={noop} />
+    </div>
+  );
+}
+const noop = () => {};
+
 export function SettingsSheet() {
   const d = useData();
   const s = d.settings;
   const [locOpen, setLocOpen] = useState(false);
+  const [wordsOpen, setWordsOpen] = useState(false);
   const set = (patch: Partial<Settings>) => update((x) => ({ ...x, settings: { ...x.settings, ...patch } }));
   const [erase, setErase] = useState(false);
   const [msg, setMsg] = useState("");
@@ -131,45 +154,28 @@ export function SettingsSheet() {
       <h3 className="section-label" style={{ marginTop: 14 }}>You</h3>
       <div className="card">
         <label className="row" style={{ gap: 12 }}>
-          <span style={{ flex: "none" }}>Name</span>
-          <input className="field" aria-label="Name" value={s.name} onChange={(e) => set({ name: e.target.value.slice(0, 40) })} placeholder="What should Calm-e call you?" style={{ background: "none", textAlign: "right", padding: 0 }} />
+          <span style={{ flex: "none", width: 64 }}>Name</span>
+          <input className="field" aria-label="Name" value={s.name} onChange={(e) => set({ name: e.target.value.slice(0, 40) })} placeholder="What should Calm-e call you?" style={{ background: "none", padding: 0, flex: 1, minWidth: 0 }} />
         </label>
       </div>
       <h3 className="section-label">Greeting</h3>
-      <Choice label="Greeting" value={s.greet ? "own" : "time"} options={[["time", "By the time of day", "Good morning, good evening…"], ["own", "In my own words"]] as const}
-        onPick={(v) => set({ greet: v === "own" ? s.greet || "Welcome back" : "" })} />
-      {s.greet !== "" && (
-        <div className="card" style={{ marginTop: 8 }}>
-          <label className="row" style={{ gap: 12 }}>
-            <span style={{ flex: "none" }}>Words</span>
-            <input className="field" aria-label="Greeting words" value={s.greet} maxLength={40} onChange={(e) => set({ greet: e.target.value.trimStart() || " " })} onBlur={(e) => set({ greet: e.target.value.trim() || "Welcome back" })} style={{ background: "none", textAlign: "right", padding: 0 }} />
-          </label>
-        </div>
-      )}
-      <p className="note" style={{ marginTop: 6 }}>Today will say: <b>{greeting(new Date().getHours(), s.name, s.greet, translate(s.lang, d.words))}</b></p>
-
-      <h3 className="section-label">Language</h3>
-      <Choice label="Language" value={s.lang} options={LANGS.map((l) => [l.id, l.native] as const)} onPick={(lang) => set({ lang })} />
-      {s.lang === "wbl" && (
-        <>
-          <p className="note" style={{ marginTop: 6 }}>Type the Wakhi for each word. Any you leave blank show in English. {Object.keys(d.words).length} of {Object.keys(WORDS).length} done.</p>
-          <div className="card" role="list" aria-label="Wakhi words">
-            {(Object.keys(WORDS) as WordKey[]).map((k) => (
-              <label key={k} role="listitem" className="row" style={{ gap: 10 }}>
-                <span className="muted" style={{ flex: "0 0 44%", fontSize: 15 }}>{WORDS[k]}</span>
-                <input className="field" lang="wbl" aria-label={`Wakhi for ${WORDS[k]}`} value={d.words[k] ?? ""} maxLength={60} placeholder="—"
-                  onChange={(e) => update((x) => { const words = { ...x.words }; if (e.target.value) words[k] = e.target.value; else delete words[k]; return { ...x, words }; })}
-                  style={{ background: "none", padding: 0, flex: 1, minWidth: 0 }} />
-              </label>
-            ))}
+      <div className="card" role="radiogroup" aria-label="Greeting">
+        {([[false, "By the time of day", "Good morning, good evening…"], [true, "In my own words", ""]] as const).map(([own, l, note]) => (
+          <button key={l} type="button" role="radio" aria-checked={s.greetOwn === own} className="row press" onClick={() => { set({ greetOwn: own }); if (own) window.setTimeout(() => document.getElementById("greet-words")?.focus(), 80); }} style={{ width: "100%", border: 0, background: "none", textAlign: "left" }}>
+            <span style={{ flex: 1 }}>{l}{note && <span className="small muted" style={{ display: "block" }}>{note}</span>}</span>
+            <span aria-hidden="true" className="radio-dot" data-on={s.greetOwn === own} />
+          </button>
+        ))}
+        <div className={s.greetOwn ? "fold open" : "fold"}><div>
+          <div className="row">
+            <input className="field" aria-label="Greeting words" value={s.greet} maxLength={40} tabIndex={s.greetOwn ? 0 : -1}
+              id="greet-words"
+              onChange={(e) => set({ greet: e.target.value })} onBlur={(e) => set({ greet: e.target.value.trim() })}
+              placeholder="Subha khair, Welcome back, Salaam…" style={{ flex: 1 }} />
           </div>
-        </>
-      )}
-
-      <h3 className="section-label">Theme</h3>
-      <div style={{ padding: "0 16px" }}>
-        <ThemeCards value={s.theme} onPick={(theme) => update((x) => ({ ...x, settings: { ...x.settings, theme } }))} />
+        </div></div>
       </div>
+      <p className="note" style={{ marginTop: 6 }}>Today will say: <b>{greeting(new Date().getHours(), s.name, s.greetOwn ? s.greet : "", translate(s.lang, d.words))}</b></p>
 
       <h3 className="section-label">Your day</h3>
       <div className="card">
@@ -180,7 +186,8 @@ export function SettingsSheet() {
           <PlaceSearch value={s.location} onPick={(location) => { update((x) => ({ ...x, settings: { ...x.settings, location } })); setLocOpen(false); }} />
         </div></div></div>
       </div>
-      <div className="card" style={{ marginTop: 8 }}>
+      <div className="card day-card" style={{ marginTop: 8 }}>
+        <DayPreview />
         <DayBudget s={s} theme={s.theme} onChange={(next) => update((x) => ({ ...x, settings: next }))} />
       </div>
 
@@ -188,14 +195,38 @@ export function SettingsSheet() {
       <Activities theme={s.theme} />
       <p className="note" style={{ marginTop: 6 }}>Deleting one clears it from today’s plan. Sessions you already did stay in your history.</p>
 
-      <h3 className="section-label">The dial</h3>
-      <div className="card">
+      <h3 className="section-label">Look</h3>
+      <div style={{ padding: "0 16px" }}>
+        <ThemeCards value={s.theme} onPick={(theme) => update((x) => ({ ...x, settings: { ...x.settings, theme } }))} />
+      </div>
+      <div className="card" style={{ marginTop: 10 }}>
         <Switch label="Glowing sun and moon" note="Sunrise and sunset glow as they near; the sun and moon softly pulse." on={s.glow} onChange={(v) => set({ glow: v })} />
       </div>
-      <p className="note" style={{ marginTop: 6 }}>Tap ? on the dial for what each part means.</p>
-
       <h3 className="section-label">Draw my peaks as</h3>
       <Choice label="Draw my peaks as" value={s.peakView} options={[["range", "Range", "One landscape, a trail to each summit."], ["map", "Trail map", "Contour lines and trails, like a hiking map."], ["ascent", "Ascent", "One mountain per peak; swipe between them."]] as readonly (readonly [PeakView, string, string])[]} onPick={(peakView) => set({ peakView })} />
+
+      <h3 className="section-label">Language</h3>
+      <Choice label="Language" value={s.lang} options={LANGS.map((l) => [l.id, l.native] as const)} onPick={(lang) => { set({ lang }); setWordsOpen(lang === "wbl" && Object.keys(d.words).length === 0); }} />
+      {s.lang === "wbl" && (
+        <div className="card" style={{ marginTop: 8 }}>
+          <button type="button" className="row press" aria-expanded={wordsOpen} onClick={() => setWordsOpen(!wordsOpen)} style={{ width: "100%", border: 0, background: "none", textAlign: "left" }}>
+            <span style={{ flex: 1 }}>Wakhi words<span className="small muted" style={{ display: "block" }}>{Object.keys(d.words).length} of {Object.keys(WORDS).length} typed · blank ones show in English</span></span>
+            <span aria-hidden="true" style={{ color: "var(--label3)", transition: "transform .3s", transform: `rotate(${wordsOpen ? 90 : 0}deg)` }}>›</span>
+          </button>
+          {wordsOpen && (
+            <div role="list" aria-label="Wakhi words">
+              {(Object.keys(WORDS) as WordKey[]).map((k) => (
+                <label key={k} role="listitem" className="row" style={{ gap: 10 }}>
+                  <span className="muted" style={{ flex: "0 0 44%", fontSize: 15 }}>{WORDS[k]}</span>
+                  <input className="field" lang="wbl" aria-label={`Wakhi for ${WORDS[k]}`} value={d.words[k] ?? ""} maxLength={60} placeholder="—"
+                    onChange={(e) => update((x) => { const words = { ...x.words }; if (e.target.value) words[k] = e.target.value; else delete words[k]; return { ...x, words }; })}
+                    style={{ background: "none", padding: 0, flex: 1, minWidth: 0 }} />
+                </label>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
 
       <h3 className="section-label">Your data</h3>
       <div className="card">

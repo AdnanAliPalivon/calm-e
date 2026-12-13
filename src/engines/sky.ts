@@ -40,7 +40,7 @@ export function sunUp(sky: DaySky, m: number): boolean {
   return sky.polar === "day";
 }
 
-export { moonClock, moonNow, sunAltitude } from "./astronomy";
+export { moonAltitude, moonNow, moonShows, sunAltitude } from "./astronomy";
 
 /** The usual name for a moon phase angle from the engine. */
 export function moonName(phase: number): string {

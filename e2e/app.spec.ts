@@ -202,10 +202,13 @@ test("dictation shows words live and survives pause and resume", async ({ page }
   await expect(page_).toHaveValue("I climbed the ridge then rested and slept");
 });
 
-test("the moon is always on the dial, in its phase", async ({ page }) => {
-  await page.clock.install({ time: new Date("2026-12-13T20:40:00Z") }); // midday in Seattle
+test("the moon shows only when it is up and the sky is dark", async ({ page }) => {
+  await page.clock.install({ time: new Date("2026-12-14T02:00:00Z") }); // 18:00 in Seattle, crescent still up
   await onboard(page);
-  await expect(page.locator("svg.dial")).toHaveAttribute("aria-label", /Moon: (new|waxing crescent|first quarter|waxing gibbous|full|waning gibbous|last quarter|waning crescent), \d+% lit\./);
+  await expect(page.getByRole("group", { name: /^24-hour dial/ })).toHaveAttribute("aria-label", /Moon: waxing crescent, \d+% lit\./);
+  await page.clock.setFixedTime(new Date("2026-12-13T20:40:00Z")); // midday
+  await page.reload();
+  await expect(page.getByRole("group", { name: /^24-hour dial/ })).not.toHaveAttribute("aria-label", /Moon:/);
 });
 
 test("bead activities can be renamed, deleted and added in Settings", async ({ page }) => {
@@ -250,7 +253,11 @@ test("the greeting can be my own words, and Wakhi words replace English ones", a
   await onboard(page);
   await page.getByRole("button", { name: "Settings" }).click();
   await page.getByRole("radio", { name: "In my own words" }).click();
-  await page.getByLabel("Greeting words").fill("Welcome back");
+  const words = page.getByLabel("Greeting words");
+  await expect(words).toBeFocused();
+  await expect(words).toHaveValue("");
+  await expect(words).toHaveAttribute("placeholder", /Subha khair/);
+  await words.fill("Welcome back");
   await page.getByRole("radio", { name: /Wakhi/ }).click();
   await page.getByLabel("Wakhi for Peaks").fill("Test-peaks");
   await page.getByRole("dialog", { name: "Settings" }).getByRole("button", { name: "Done" }).click();
@@ -271,4 +278,40 @@ test("only three recent pages show until the handle is pulled", async ({ page })
   await expect(list.getByRole("listitem").first()).toContainText("Five");
   await page.getByRole("button", { name: "Pull down for 2 more" }).click();
   await expect(list.getByRole("listitem").filter({ visible: true })).toHaveCount(5);
+});
+
+test("ticking a peak linked to an activity marks its bead done on the dial", async ({ page }) => {
+  await onboard(page);
+  await page.getByRole("button", { name: /^Open session, 19:00 to/ }).click();
+  await page.getByRole("group", { name: "Activity for this session" }).getByRole("button", { name: "Run" }).click();
+  await page.getByRole("link", { name: "Peaks" }).click();
+  await page.getByRole("button", { name: "Add a peak" }).first().click();
+  await page.locator("#peak-name").fill("Spring marathon");
+  await page.getByLabel("Date", { exact: true }).fill("2031-04-20");
+  await page.getByRole("group", { name: "Linked activity" }).getByRole("button", { name: "Run" }).click();
+  await page.getByRole("button", { name: "Add peak" }).click();
+  await page.getByRole("button", { name: "Worked on Spring marathon today" }).first().click();
+  await expect(page.getByRole("button", { name: "Worked on Spring marathon today" }).first()).toContainText("Done today · Run bead");
+  await page.getByRole("link", { name: "Today" }).click();
+  await expect(page.getByRole("button", { name: /^Run session, 19:00 to 19:25, done/ })).toBeVisible();
+  await expect(page.getByText("Sessions · 1 done of 1")).toBeVisible();
+});
+
+test("tapping a recent page opens just that page", async ({ page }) => {
+  await onboard(page);
+  await page.getByRole("link", { name: "Debrief" }).click();
+  await page.getByRole("slider", { name: "Mood" }).fill("4");
+  await page.getByRole("slider", { name: "Energy" }).fill("2");
+  await page.getByLabel("Heading").fill("Ridge run");
+  await page.getByLabel("What stood out today?").fill("Cold wind, good legs.");
+  await page.getByRole("button", { name: "Save" }).click();
+  await page.getByLabel("Heading").fill("Second page");
+  await page.getByRole("button", { name: "Save" }).click();
+  await page.getByRole("list", { name: "Recent pages" }).getByRole("listitem", { name: /^Ridge run/ }).click();
+  const sheet = page.getByRole("dialog", { name: "Today" });
+  await expect(sheet.getByRole("heading", { name: "Ridge run" })).toBeVisible();
+  await expect(sheet.getByText("Cold wind, good legs.")).toBeVisible();
+  await expect(sheet.getByText("Mood: Good")).toBeVisible();
+  await expect(sheet.getByText("Energy: Low")).toBeVisible();
+  await expect(sheet.getByText("Second page")).toHaveCount(0);
 });
