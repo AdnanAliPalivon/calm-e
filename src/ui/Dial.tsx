@@ -208,7 +208,7 @@ function DialImpl(p: DialProps) {
         const q = polar(47, n / 25);
         return <text key={n} x={q.x} y={q.y} textAnchor="middle" dominantBaseline="central" className="dial-sub" fill="rgba(20,45,36,0.55)">{n}</text>;
       })}
-      <line x1={C} y1={C} x2={sub.x} y2={sub.y} stroke={p.timer.colour} strokeWidth={2.4} strokeLinecap="round" pointerEvents="none" className="subhand" />
+      {prog > 0.001 && <line x1={C} y1={C} x2={sub.x} y2={sub.y} stroke={p.timer.colour} strokeWidth={2.4} strokeLinecap="round" pointerEvents="none" className="subhand" />}
       <circle cx={C} cy={C} r={4.5} fill={p.timer.colour} stroke={face} strokeWidth={1.5} pointerEvents="none" />
       <g role="button" tabIndex={0} aria-label={`${p.timer.name} timer, ${timerText} left. ${p.timer.running ? "Pause" : "Start"}.`} onClick={p.onToggle} onKeyDown={key(p.onToggle)} className="centre">
         <circle cx={C} cy={C} r={62} fill="transparent" />
