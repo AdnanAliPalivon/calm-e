@@ -32,6 +32,8 @@ export interface Vault {
   question: string;
   pin: Wrap;
   answer: Wrap;
+  /** Face ID: a passkey on this phone; its PRF output wraps the key a third time. */
+  bio?: { id: string; salt: string; iv: string; key: string };
   data: { iv: string; ct: string };
 }
 
@@ -90,3 +92,28 @@ export const unlockWithAnswer = (v: Vault, answer: string) => unwrap(v.answer, n
 export async function rekeyPin(v: Vault, key: DataKey, pin: string): Promise<Vault> {
   return { ...v, pin: await wrap(key, pin, v.iter) };
 }
+
+/** The passkey's PRF output (32 random-looking bytes only the phone can produce) becomes a wrapping key. */
+async function bioKek(secret: Uint8Array) {
+  const base = await subtle().importKey("raw", secret as BufferSource, "HKDF", false, ["deriveKey"]);
+  return subtle().deriveKey({ name: "HKDF", hash: "SHA-256", salt: new Uint8Array(0), info: te.encode("calm-e face id") }, base, { name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
+}
+
+export async function addBio(v: Vault, key: DataKey, id: string, salt: string, secret: Uint8Array): Promise<Vault> {
+  const iv = rand(12);
+  const ct = await subtle().encrypt({ name: "AES-GCM", iv: iv as BufferSource }, await bioKek(secret), key as BufferSource);
+  return { ...v, bio: { id, salt, iv: b64(iv), key: b64(ct) } };
+}
+
+export async function unlockWithBio(v: Vault, secret: Uint8Array): Promise<DataKey | null> {
+  if (!v.bio) return null;
+  try {
+    return new Uint8Array(await subtle().decrypt({ name: "AES-GCM", iv: unb64(v.bio.iv) as BufferSource }, await bioKek(secret), unb64(v.bio.key) as BufferSource));
+  } catch {
+    return null;
+  }
+}
+
+export const dropBio = (v: Vault): Vault => { const { bio: _, ...rest } = v; return rest as Vault; };
+export const b64url = b64;
+export const fromB64 = unb64;

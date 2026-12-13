@@ -500,3 +500,37 @@ test("holding a planned bead ticks it done; holding again undoes it", async ({ p
   await hold();
   await expect(row.getByText("Not marked")).toBeVisible();
 });
+
+test("Face ID is the first gate; the passcode opens it when Face ID can't", async ({ page }, info) => {
+  test.skip(info.project.name !== "desktop", "needs Chrome's virtual authenticator");
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send("WebAuthn.enable");
+  const { authenticatorId } = await cdp.send("WebAuthn.addVirtualAuthenticator", {
+    options: { protocol: "ctap2", ctap2Version: "ctap2_1", transport: "internal", hasResidentKey: true, hasUserVerification: true, isUserVerified: true, hasPrf: true, automaticPresenceSimulation: true },
+  });
+  await onboard(page);
+  await settings(page, "Privacy");
+  await page.getByRole("button", { name: "Turn on passcode" }).click();
+  await typePin(page, "4826");
+  await typePin(page, "4826");
+  await page.getByLabel("Answer", { exact: true }).fill("Testville");
+  await page.getByRole("button", { name: "Turn on passcode" }).click();
+  await expect(page.getByRole("heading", { name: "Use Face ID?" })).toBeVisible();
+  await page.getByRole("button", { name: "Turn on Face ID" }).click();
+  await expect(page.getByRole("switch", { name: /Face ID/ })).toHaveAttribute("aria-checked", "true");
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem("calme:v1")!).bio?.id)).toBeTruthy();
+
+  // Face ID opens it straight away
+  await page.reload();
+  await expect(page.getByRole("heading", { name: /, Sam$/ })).toBeVisible();
+
+  // Face ID fails: the passcode is the next gate
+  await cdp.send("WebAuthn.setUserVerified", { authenticatorId, isUserVerified: false });
+  await page.reload();
+  await expect(page.getByRole("button", { name: "Unlock with Face ID" })).toBeVisible();
+  await page.getByRole("button", { name: "Unlock with Face ID" }).click();
+  await expect(page.getByText("Face ID didn’t open it. Try again, or use your passcode.")).toBeVisible();
+  await page.getByRole("button", { name: "Use passcode" }).click();
+  await typePin(page, "4826");
+  await expect(page.getByRole("heading", { name: /, Sam$/ })).toBeVisible();
+});

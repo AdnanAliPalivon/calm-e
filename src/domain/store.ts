@@ -5,7 +5,8 @@
 import { useSyncExternalStore } from "react";
 import { defaults, sanitize, type Data } from "./model";
 import { translate } from "./words";
-import { createVault, isVault, openVault, rekeyPin, sealVault, unlockWithAnswer, unlockWithPin, type DataKey, type Vault } from "./vault";
+import { bioCreate, bioSecret } from "./bio";
+import { addBio, dropBio, unlockWithBio, createVault, isVault, openVault, rekeyPin, sealVault, unlockWithAnswer, unlockWithPin, type DataKey, type Vault } from "./vault";
 
 export const KEY = "calme:v1";
 const subs = new Set<() => void>();
@@ -141,10 +142,11 @@ const lockSnap = () => lockRev;
 const lockChanged = () => { lockRev++; notify(); };
 export const lockState = () => lock;
 export const lockQuestion = () => vault?.question ?? "";
+export const hasBio = () => !!vault?.bio;
 export const isLocked = () => lock === "locked" || lock === "newPin";
 export function useLock() {
   useSyncExternalStore((f) => { subs.add(f); return () => subs.delete(f); }, lockSnap, lockSnap);
-  return { state: lock, question: lockQuestion() };
+  return { state: lock, question: lockQuestion(), bio: hasBio() };
 }
 
 /** After 5 wrong tries, wait 30 s, then 1, 5 and 15 minutes. */
@@ -174,6 +176,37 @@ export async function unlockPin(pin: string): Promise<boolean> {
   if (!(await openWith(await unlockWithPin(vault, pin)))) return false;
   lock = "open"; lockChanged();
   return true;
+}
+
+/** Face ID: the first gate. A cancelled prompt is not a wrong try. */
+export async function unlockBio(): Promise<boolean> {
+  if (!vault?.bio) return false;
+  const secret = await bioSecret(vault.bio.id, vault.bio.salt);
+  if (!secret) return false;
+  const k = await unlockWithBio(vault, secret);
+  if (!k) return false;
+  key = k; rightTry();
+  data = sanitize(JSON.parse(await openVault(vault, k)));
+  lock = "open"; lockChanged();
+  return true;
+}
+
+/** Turn Face ID on (the passcode must already be on). Throws "unsupported" or "cancelled". */
+export async function enableBio() {
+  if (!vault || !key) throw new Error("no passcode");
+  const made = await bioCreate();
+  await sealing;
+  vault = await addBio(vault, key, made.id, made.salt, made.secret);
+  localStorage.setItem(KEY, JSON.stringify(vault));
+  lockChanged();
+}
+
+export async function disableBio() {
+  if (!vault || !key) return;
+  await sealing;
+  vault = dropBio(vault);
+  localStorage.setItem(KEY, JSON.stringify(vault));
+  lockChanged();
 }
 
 /** Forgot the passcode: the answer opens the journal, then a new passcode is set. */

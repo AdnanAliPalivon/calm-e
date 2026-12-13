@@ -46,3 +46,17 @@ describe("the journal vault", () => {
     expect(isVault(null)).toBe(false);
   });
 });
+
+import { addBio, unlockWithBio } from "@/domain/vault";
+describe("Face ID", () => {
+  it("a key from the phone's Face ID opens the vault; other bytes don't", async () => {
+    const { vault, key } = await createVault("4826", "First school?", "Hill Road School", json, 1000);
+    const secret = new Uint8Array(32).fill(7);
+    const v2 = await addBio(vault, key, "cred-1", "c2FsdA==", secret);
+    expect(v2.bio?.id).toBe("cred-1");
+    expect(await unlockWithBio(v2, new Uint8Array(32).fill(8))).toBeNull();
+    const k = await unlockWithBio(v2, secret);
+    expect(await openVault(v2, k!)).toBe(json);
+    expect(await unlockWithPin(v2, "4826")).not.toBeNull();
+  });
+});

@@ -324,3 +324,8 @@ textarea.field { height: auto; min-height: 140px; padding: 12px 14px; line-heigh
   .plate > .dial { max-width: min(300px, 82vw); }
   .plate { padding-bottom: 10px; }
 }
+.lock-bio { display: flex; flex-direction: column; align-items: center; text-align: center; width: 100%; max-width: 340px; margin: 0 auto; }
+.bio-btn { margin-top: 26px; display: flex; flex-direction: column; align-items: center; gap: 14px; padding: 26px 34px 20px; border: 0; border-radius: 28px; background: var(--card); box-shadow: var(--shadow); color: var(--accent-text); font-size: 17px; font-weight: 600; min-width: 220px; }
+.bio-btn:disabled { opacity: .7; }
+.bio-mark { color: var(--accent-text); margin-bottom: 10px; }
+.lock-links { display: flex; gap: 28px; justify-content: center; }
