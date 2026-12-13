@@ -534,3 +534,40 @@ test("Face ID is the first gate; the passcode opens it when Face ID can't", asyn
   await typePin(page, "4826");
   await expect(page.getByRole("heading", { name: /, Sam$/ })).toBeVisible();
 });
+
+test.describe("tap a sky mark on the dial", () => {
+  test.use({ timezoneId: "Europe/Skopje" });
+  const skopje = async (page: Page, at: string) => {
+    await page.clock.install({ time: new Date(at) });
+    await page.goto("/");
+    await page.getByRole("button", { name: "Get started" }).click();
+    await page.getByLabel("Your name").fill("Sam");
+    await page.getByRole("button", { name: "Continue" }).click();
+    await page.getByLabel("Search a city").fill("Skopje");
+    await page.getByRole("option").first().click();
+    for (let i = 0; i < 3; i++) await page.getByRole("button", { name: "Continue" }).click();
+    await page.getByRole("button", { name: "Not now" }).click();
+    await page.getByRole("button", { name: "Open Today" }).click();
+  };
+  const tip = (page: Page) => page.locator(".sky-tip");
+
+  test("the moon, sunrise and sunset each say what they are", async ({ page }) => {
+    await skopje(page, "2026-12-13T17:00:00Z");
+    await page.getByRole("button", { name: "The moon: what is it?" }).click();
+    await expect(tip(page)).toHaveText("Waxing crescent18% lit · full moon 24 Dec");
+    await page.getByRole("button", { name: "Sunrise: what is it?" }).click();
+    await expect(tip(page)).toHaveText("Sunrise 06:53The sun clears the horizon");
+    await page.getByRole("button", { name: "Sunset: what is it?" }).click();
+    await expect(tip(page)).toHaveText("Sunset 16:03The sun drops below the horizon");
+    await page.getByRole("heading", { name: /, Sam$/ }).click();
+    await expect(tip(page)).toHaveCount(0);
+  });
+
+  test("the star explains there's no moon; beads still answer their own taps", async ({ page }) => {
+    await skopje(page, "2026-12-13T21:23:00Z");
+    await page.getByRole("button", { name: "Night marker: what is it?" }).click();
+    await expect(tip(page)).toHaveText("No moon upBelow the horizon · rises 10:29");
+    await page.getByRole("button", { name: /^Open session, 19:00 to/ }).click();
+    await expect(page.getByRole("group", { name: "Activity for this session" })).toBeVisible();
+  });
+});

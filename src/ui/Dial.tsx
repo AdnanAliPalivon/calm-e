@@ -5,8 +5,9 @@
  * Midnight at the bottom, noon at the top, as in Polivon.
  */
 import { haptic } from "./haptic";
-import { moonName } from "@/engines/sky";
-import { memo, useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+import type { MouseEvent } from "react";
+import { moonName, type TipKind } from "@/engines/sky";
+import { memo, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import type { DaySky } from "@/engines/sky";
 import { sunUp } from "@/engines/sky";
 import { hm, span, type ThemeId } from "@/domain/model";
@@ -41,6 +42,8 @@ export interface DialProps {
   timer: { left: number; total: number; running: boolean; name: string; colour: string };
   onPick: (m: number) => void;
   onToggle: () => void;
+  /** The words for a tapped sky mark (sun, moon, star, sunrise, sunset). Leave out for a dial without bubbles. */
+  tip?: (kind: TipKind) => { title: string; line: string };
   /** Press and hold a bead. */
   onLong?: (m: number) => void;
 }
@@ -156,6 +159,16 @@ function DialImpl(p: DialProps) {
   const [probe, setProbe] = useState<number | null>(null);
   const pressed = useRef<{ id: number; moved: boolean; x: number; y: number } | null>(null);
   const holdT = useRef<number | undefined>(undefined);
+  // Tap a sky mark for a small bubble. Touch circles are larger than the marks but stay
+  // on the sky: between the centre (r 67) and the bead ring (r 146), so beads and Focus keep their taps.
+  const [tipAt, setTipAt] = useState<{ kind: TipKind; x: number; y: number } | null>(null);
+  useEffect(() => {
+    if (!tipAt) return;
+    const close = (e: Event) => { if (!(e.target as Element).closest?.(".sky-hit, .sky-tip")) setTipAt(null); };
+    const t = window.setTimeout(() => setTipAt(null), 6000);
+    document.addEventListener("pointerdown", close);
+    return () => { window.clearTimeout(t); document.removeEventListener("pointerdown", close); };
+  }, [tipAt]);
   const local = (cx: number, cy: number) => {
     const m = svg.current?.getScreenCTM();
     if (!m) return null;
@@ -233,7 +246,35 @@ function DialImpl(p: DialProps) {
   const moonText = p.moon ? ` Moon: ${moonName(p.moon.phase).toLowerCase()}, ${Math.round(p.moon.lit * 100)}% lit.` : "";
   const label0 = p.sky?.sunrise != null && p.sky.sunset != null ? `Daylight ${hm(p.sky.sunrise)} to ${hm(p.sky.sunset)}.` : p.sky ? (p.sky.polar === "night" ? "The sun stays down today." : "The sun stays up today.") : "No location set.";
   const label = label0 + moonText;
+  const marks: { kind: TipKind; x: number; y: number; r: number; label: string }[] = [];
+  if (p.tip && p.sky) {
+    if (p.sky.sunrise != null) { const q = P(p.sky.sunrise, 125); marks.push({ kind: "sunrise", ...q, r: 18, label: "Sunrise" }); }
+    if (p.sky.sunset != null) { const q = P(p.sky.sunset, 125); marks.push({ kind: "sunset", ...q, r: 18, label: "Sunset" }); }
+    const k: TipKind = dayNow ? "sun" : p.moon ? "moon" : "star";
+    const q = P(p.moon && !dayNow ? p.moon.m : p.now, 86);
+    marks.push({ kind: k, ...q, r: 18, label: k === "sun" ? "The sun" : k === "moon" ? "The moon" : "Night marker" });
+  }
+  const tapMark = (e: MouseEvent) => {
+    const m = svg.current?.getScreenCTM();
+    if (!m || !marks.length) return;
+    const pt = new DOMPoint(e.clientX, e.clientY).matrixTransform(m.inverse());
+    const best = marks.reduce((a, b) => (Math.hypot(b.x - pt.x, b.y - pt.y) < Math.hypot(a.x - pt.x, a.y - pt.y) ? b : a));
+    haptic(6);
+    setTipAt((cur) => (cur?.kind === best.kind ? null : { kind: best.kind, x: best.x, y: best.y }));
+  };
+  const tip = tipAt && p.tip ? p.tip(tipAt.kind) : null;
+  // Keep the bubble inside the dial: measure it, then slide it back in from either edge.
+  const tipRef = useRef<HTMLDivElement>(null);
+  const [tipShift, setTipShift] = useState(0);
+  useLayoutEffect(() => {
+    const el = tipRef.current, wrap = el?.parentElement;
+    if (!el || !wrap) { setTipShift(0); return; }
+    // layout sizes, not the animated ones: the bubble is centred on its point (translate -50%)
+    const left = (tipAt!.x / 360) * wrap.clientWidth - el.offsetWidth / 2, right = left + el.offsetWidth, pad = 6;
+    setTipShift(left < pad ? pad - left : right > wrap.clientWidth - pad ? wrap.clientWidth - pad - right : 0);
+  }, [tipAt?.kind, tipAt?.x, tip?.title]);
   return (
+    <div className="dial-wrap">
     <svg ref={svg} className={probe != null ? "dial probing" : "dial"} onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onCancel} onPointerLeave={(e) => { if (e.pointerType === "mouse" && !pressed.current) setProbe(null); }} role="group" aria-label={`24-hour dial. ${label} Now ${hm(p.now)}.`} viewBox="0 0 360 360">
       <defs>
         <radialGradient id="sunGlow"><stop offset="0" stopColor="#ffe9a8" stopOpacity="0.95" /><stop offset="0.35" stopColor="#ffd36b" stopOpacity="0.55" /><stop offset="1" stopColor="#ffd36b" stopOpacity="0" /></radialGradient>
@@ -368,7 +409,19 @@ function DialImpl(p: DialProps) {
           <text x={C} y={p.timer.running || prog > 0.001 ? 162 : 168} textAnchor="middle" className="dial-act" fill={rim}>{p.timer.name.toUpperCase()}</text>
         )}
       </g>
+      {marks.map((k) => (
+        <circle key={k.kind} className="sky-hit" cx={k.x} cy={k.y} r={k.r} fill="transparent" role="button" tabIndex={0} aria-label={`${k.label}: what is it?`}
+          onClick={tapMark} onKeyDown={key(() => setTipAt({ kind: k.kind, x: k.x, y: k.y }))} />
+      ))}
     </svg>
+      {tip && tipAt && (
+        <div key={tipAt.kind} ref={tipRef} className={`sky-tip ${tipAt.y > 180 ? "above" : "below"}`} role="status"
+          style={{ left: `${(tipAt.x / 360) * 100}%`, top: `${(tipAt.y / 360) * 100}%`, marginLeft: tipShift }}>
+          <b>{tip.title}</b>
+          <span>{tip.line}</span>
+        </div>
+      )}
+    </div>
   );
 }
 

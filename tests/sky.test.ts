@@ -59,3 +59,18 @@ describe("moon line", () => {
     expect(moonLine(new Date("2026-12-13T17:00:00Z"), skopje)).toBe("Moon up · sets 20:01 · waxing crescent, 18% lit");
   });
 });
+
+import { skyTip } from "@/engines/sky";
+describe("dial bubbles", () => {
+  const sk = { lat: 41.9981, lon: 21.4254, tz: "Europe/Skopje" };
+  it("the moon: its phase, how lit, the next full moon", () =>
+    expect(skyTip("moon", new Date("2026-12-13T17:00:00Z"), sk)).toEqual({ title: "Waxing crescent", line: "18% lit · full moon 24 Dec" }));
+  it("the star: why there's no moon, and when it rises", () =>
+    expect(skyTip("star", new Date("2026-12-13T21:23:00Z"), sk)).toEqual({ title: "No moon up", line: "Below the horizon · rises 10:29" }));
+  it("the sun: how high, when it sets", () =>
+    expect(skyTip("sun", new Date("2026-12-13T11:00:00Z"), sk).line).toMatch(/^\d+° up · sets 16:03$/));
+  it("sunrise and sunset: what they are and the exact time", () => {
+    expect(skyTip("sunrise", new Date("2026-12-13T11:00:00Z"), sk)).toEqual({ title: "Sunrise 06:53", line: "The sun clears the horizon" });
+    expect(skyTip("sunset", new Date("2026-12-13T11:00:00Z"), sk)).toEqual({ title: "Sunset 16:03", line: "The sun drops below the horizon" });
+  });
+});

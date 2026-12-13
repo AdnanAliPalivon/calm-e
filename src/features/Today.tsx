@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Dial, type DialSlot } from "@/ui/Dial";
 import { Sheet } from "@/ui/Sheet";
 import { haptic } from "@/ui/haptic";
-import { daySky, moonAltitude, moonLine, moonNow, moonShows, sunAltitude } from "@/engines/sky";
+import { daySky, moonAltitude, moonLine, moonNow, moonShows, skyTip, sunAltitude } from "@/engines/sky";
 import { useClock } from "@/domain/clock";
 import { update, useData, useT } from "@/domain/store";
 import { PageHead } from "@/ui/PageHead";
@@ -134,6 +134,7 @@ export function Today() {
             onPick={(m) => setSel(sel === m ? null : m)}
             onToggle={toggle}
             onLong={hold}
+            tip={s.location ? (k) => skyTip(k, new Date(), s.location!) : undefined}
           />
           <div className="controls">
             <button type="button" className="round press" onClick={timer.reset} aria-label="Reset timer">

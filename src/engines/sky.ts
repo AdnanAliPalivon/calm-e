@@ -2,7 +2,7 @@
  * One day's sky as minutes of the local day, for drawing the dial. All times
  * come from the astronomy engine; nothing here estimates a sun time.
  */
-import { moonNow as moonNowA, moonTimes, sunDay, type Place } from "./astronomy";
+import { moonNow as moonNowA, moonTimes, nextFullMoon, sunAltitude as sunAlt, sunDay, type Place } from "./astronomy";
 import { hhmmIn } from "./time";
 import type { DateKey } from "./types";
 
@@ -66,4 +66,25 @@ export function moonLine(at: Date, p: Place & { tz: string }): string {
   const phase = `${moonName(m.phase).toLowerCase()}, ${Math.round(m.lit * 100)}% lit`;
   if (t.up) return `Moon up · sets ${clock(p.tz, t.set)} · ${phase}`;
   return `${t.set ? `Moon set ${clock(p.tz, t.set)} · ` : "Moon down · "}rises ${clock(p.tz, t.rise)} · ${phase}`;
+}
+
+export type TipKind = "moon" | "star" | "sun" | "sunrise" | "sunset";
+
+/** The few words in the bubble when one of the dial's sky marks is tapped. All from the engine. */
+export function skyTip(kind: TipKind, at: Date, p: Place & { tz: string }): { title: string; line: string } {
+  const day = new Intl.DateTimeFormat("en-CA", { timeZone: p.tz, year: "numeric", month: "2-digit", day: "2-digit" }).format(at) as DateKey;
+  const sky = daySky(day, p);
+  const hmm = (m: number | null) => (m == null ? "—" : `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`);
+  if (kind === "sunrise") return { title: `Sunrise ${hmm(sky.sunrise)}`, line: "The sun clears the horizon" };
+  if (kind === "sunset") return { title: `Sunset ${hmm(sky.sunset)}`, line: "The sun drops below the horizon" };
+  if (kind === "sun") return { title: "The sun", line: `${Math.round(sunAlt(at, p))}° up · sets ${hmm(sky.sunset)}` };
+  const m = moonNowA(at);
+  if (kind === "star") {
+    const t = moonTimes(at, p);
+    return { title: "No moon up", line: `Below the horizon · rises ${clock(p.tz, t.rise)}` };
+  }
+  const full = nextFullMoon(at);
+  const when = full ? new Intl.DateTimeFormat("en-GB", { timeZone: p.tz, day: "numeric", month: "short" }).format(full) : "";
+  const name = moonName(m.phase);
+  return { title: name, line: `${Math.round(m.lit * 100)}% lit${name === "Full moon" || !when ? "" : ` · full moon ${when}`}` };
 }

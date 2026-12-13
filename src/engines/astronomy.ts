@@ -109,3 +109,6 @@ export function moonTimes(at: Date, p: Place): { up: boolean; set: Date | null; 
   }
   return { up, set, rise: next(1) };
 }
+
+/** The next full moon after `at`. */
+export const nextFullMoon = (at: Date): Date | null => A.SearchMoonPhase(180, at, 40)?.date ?? null;
