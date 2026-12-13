@@ -4,7 +4,7 @@
  * as beads on the outer ring, and a 25-minute stopwatch at the heart.
  * Midnight at the bottom, noon at the top, as in Polivon.
  */
-import { memo, useEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent } from "react";
+import { memo, useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import type { DaySky } from "@/engines/sky";
 import { sunUp } from "@/engines/sky";
 import { hm, span, type ThemeId } from "@/domain/model";
@@ -15,7 +15,7 @@ export interface DialSlot {
   m: number;
   name: string;
   colour: string | null;
-  done: boolean;
+  state: "done" | "missed" | null;
 }
 
 export interface DialProps {
@@ -25,13 +25,31 @@ export interface DialProps {
   sleepStart: number;
   sleepEnd: number;
   sleepColour: string;
+  /** work hours, drawn as a band when they have no beads */
+  work: { from: number; to: number; colour: string; band: boolean } | null;
+  /** sunrise, sunset, sun and moon breathe with light */
+  glow: boolean;
+  /** the moon's phase from the engine, when it is to be drawn */
+  moon: { phase: number; lit: number } | null;
+  /** the sun's altitude now, from the engine (degrees) */
+  sunAlt: number | null;
   slots: DialSlot[];
   sel: number | null;
   focus: { at: number; colour: string }[];
   timer: { left: number; total: number; running: boolean; name: string; colour: string };
   onPick: (m: number) => void;
   onToggle: () => void;
-  onExplain: (p: SkyPart) => void;
+}
+
+/** The moon's lit part as a path, for a disc of radius r at (x, y). Phase 0 new, 180 full; waxing lit on the right. */
+export function moonPath(x: number, y: number, r: number, phase: number) {
+  const p = ((phase % 360) + 360) % 360, waxing = p < 180;
+  const k = Math.cos((p * Math.PI) / 180), rx = Math.abs(k) * r;
+  const top = `${r2(x)} ${r2(y - r)}`, bot = `${r2(x)} ${r2(y + r)}`;
+  const limb = waxing ? 1 : 0;
+  const gibbous = k < 0;
+  const term = waxing ? (gibbous ? 1 : 0) : (gibbous ? 0 : 1);
+  return `M${top} A${r} ${r} 0 0 ${limb} ${bot} A${r2(rx)} ${r} 0 0 ${term} ${top}Z`;
 }
 
 const C = 180, TAU = Math.PI * 2;
@@ -100,6 +118,8 @@ export function skyPartAt(sky: DaySky | null, m: number): SkyPart {
   if (sky.astroDawn == null && sky.astroDusk == null && sky.polar !== "night" && sky.civilDusk != null) return "astro";
   return "night";
 }
+
+const MISSED = "#d0644f";
 
 const FACE: Record<ThemeId, [string, string, string]> = {
   forest: ["#f2f7f3", "#1f4a3e", "#e6eee7"],
@@ -177,7 +197,6 @@ function DialImpl(p: DialProps) {
     if (m != null) {
       const hit = nearestSlot(p.slots, m, 20);
       if (hit != null) p.onPick(hit);
-      else if (span(p.sleepStart, m) < span(p.sleepStart, p.sleepEnd)) p.onExplain("sleep");
     }
     if (e.pointerType !== "mouse") setProbe(null);
   };
@@ -192,10 +211,6 @@ function DialImpl(p: DialProps) {
   const timerText = ss ? `${mm} min ${ss} s` : `${mm} min`;
   const dayNow = p.sky ? sunUp(p.sky, p.now) : false;
   const orb = P(p.now, 86), n1 = P(p.now, 128), n2 = P(p.now, 172), sub = polar(50, prog);
-  const clickSky = (e: MouseEvent<SVGGElement>) => {
-    const m = Number((e.target as SVGElement).dataset.m);
-    if (Number.isFinite(m)) p.onExplain(skyPartAt(p.sky, m));
-  };
   const key = (fn: () => void) => (e: KeyboardEvent) => {
     if (e.key === "Enter" || e.key === " ") { e.preventDefault(); fn(); }
   };
@@ -210,9 +225,14 @@ function DialImpl(p: DialProps) {
       <circle cx={C} cy={C} r={177} fill="rgba(20,45,36,0.035)" />
       <circle cx={C} cy={C} r={160} fill="none" stroke="rgba(20,45,36,0.09)" strokeWidth={18} />
       <circle cx={C} cy={C} r={138} fill="none" stroke="rgba(20,45,36,0.09)" strokeWidth={10} />
-      <path className="draw" pathLength={1} d={arc(160, p.sleepStart, p.sleepEnd)} fill="none" stroke={p.sleepColour} strokeWidth={18} strokeLinecap="round" style={{ cursor: "help" }}>
+      <path className="draw" pathLength={1} d={arc(160, p.sleepStart, p.sleepEnd)} fill="none" stroke={p.sleepColour} strokeWidth={18} strokeLinecap="round">
         <title>{`Sleep ${hm(p.sleepStart)} to ${hm(p.sleepEnd)}`}</title>
       </path>
+      {p.work && span(p.work.from, p.work.to) > 10 && (
+        <path className="draw" pathLength={1} d={arc(160, p.work.from + 4, p.work.to - 4)} fill="none" stroke={p.work.colour} strokeWidth={p.work.band ? 18 : 4} strokeOpacity={p.work.band ? 0.75 : 0.5} strokeLinecap="round" style={{ animationDelay: ".15s" }}>
+          <title>{`Work ${hm(p.work.from)} to ${hm(p.work.to)}`}</title>
+        </path>
+      )}
       {p.slots.map((s, i) => {
         const g = probe != null ? lens(circDist(s.m + 12.5, probe)) : 0;
         const pt = P(s.m + 12.5, 160 + 12 * g), on = p.sel === s.m || near === s.m;
@@ -223,23 +243,24 @@ function DialImpl(p: DialProps) {
             cx={pt.x}
             cy={pt.y}
             r={(on ? 8.5 : 6.2) * (1 + 1.1 * g)}
-            fill={s.colour ?? "transparent"}
-            fillOpacity={s.colour && !s.done ? 0.5 : 1}
-            stroke={on ? "#142d24" : s.colour ? (s.done ? s.colour : "transparent") : "rgba(20,45,36,0.3)"}
-            strokeWidth={2}
+            fill={s.state === "missed" ? "#fbefe9" : s.colour ?? "#fbf7ee"}
+            fillOpacity={s.state === "missed" ? 1 : s.colour && s.state !== "done" ? 0.5 : 1}
+            stroke={on ? "#142d24" : s.state === "missed" ? MISSED : s.colour ? (s.state === "done" ? s.colour : "transparent") : "rgba(20,45,36,0.3)"}
+            strokeWidth={s.state === "missed" ? 2.2 : 2}
+            strokeDasharray={s.state === "missed" ? "3 2.4" : undefined}
             style={{ animationDelay: `${0.25 + i * 0.015}s` }}
             role="button"
             tabIndex={0}
             aria-pressed={on}
-            aria-label={`${s.name} session, ${hm(s.m)} to ${hm(s.m + 25)}${s.done ? ", done" : ""}`}
+            aria-label={`${s.name} session, ${hm(s.m)} to ${hm(s.m + 25)}${s.state ? `, ${s.state}` : ""}`}
             onKeyDown={key(() => p.onPick(s.m))}
           />
         );
       })}
       {p.focus.map((f, i) => (
-        <path key={i} className="draw" pathLength={1} d={arc(138, f.at, f.at + 25)} fill="none" stroke={f.colour} strokeWidth={10} strokeLinecap="round" onClick={() => p.onExplain("done")} />
+        <path key={i} className="draw" pathLength={1} d={arc(138, f.at, f.at + 25)} fill="none" stroke={f.colour} strokeWidth={10} strokeLinecap="round" />
       ))}
-      <g className="fade" onClick={clickSky} style={{ cursor: "help" }}>
+      <g className="fade" pointerEvents="none">
         {Array.from({ length: 288 }, (_, i) => {
           const t = turnOf(i * 5);
           const c = paint(i * 5 + 2.5).c;
@@ -257,18 +278,43 @@ function DialImpl(p: DialProps) {
       })}
       {p.sky && [p.sky.sunrise, p.sky.sunset].map((m, i) => {
         if (m == null) return null;
-        const q = P(m, 125);
+        const q = P(m, 125), out = P(m, 135), rise = i === 0;
+        const ahead = span(p.now, m), ago = span(m, p.now);
+        // strongest in the hour before it happens, faint once it has passed
+        const strength = ahead <= 90 ? 1 : ago <= 30 ? 0.8 : ahead < ago ? 0.55 : 0.3;
+        const c = rise ? "#f2b84b" : "#ee8a5a";
         return (
-          <g key={i} onClick={() => p.onExplain("sun")} style={{ cursor: "help" }}>
-            <circle cx={q.x} cy={q.y} r={9} fill="#d9a943" opacity={0.35} className="glint" />
-            <circle cx={q.x} cy={q.y} r={4.5} fill="#d9a943" stroke="#0a1d19" strokeWidth={1.5}><title>{`${i ? "Sunset" : "Sunrise"} ${hm(m)}`}</title></circle>
+          <g key={i} pointerEvents="none" opacity={0.55 + 0.45 * strength}>
+            {p.glow && <circle cx={q.x} cy={q.y} r={7 + 6 * strength} fill={c} className="breathe" style={{ opacity: 0.35 * strength, animationDuration: `${rise ? 3.2 : 4}s` }} />}
+            <line x1={q.x} y1={q.y} x2={out.x} y2={out.y} stroke={c} strokeWidth={1.6} strokeLinecap="round" strokeDasharray={rise ? undefined : "2 2"} />
+            <circle cx={q.x} cy={q.y} r={4.8} fill={c} stroke="#0a1d19" strokeWidth={1.4} />
+            <path d={rise ? `M${q.x - 2.4} ${q.y + 0.9} L${q.x} ${q.y - 1.6} L${q.x + 2.4} ${q.y + 0.9}` : `M${q.x - 2.4} ${q.y - 0.9} L${q.x} ${q.y + 1.6} L${q.x + 2.4} ${q.y - 0.9}`} fill="none" stroke="#0a1d19" strokeWidth={1.3} strokeLinecap="round" strokeLinejoin="round" />
+            <title>{`${rise ? "Sunrise" : "Sunset"} ${hm(m)}`}</title>
           </g>
         );
       })}
-      {p.sky && (dayNow ? (
-        <g pointerEvents="none"><circle cx={orb.x} cy={orb.y} r={26} fill="url(#sunGlow)" /><circle cx={orb.x} cy={orb.y} r={9} fill="#fff4cc" stroke="#f0b53d" strokeWidth={2} /></g>
+      {p.sky && (dayNow ? (() => {
+        const h = Math.max(0, Math.min(1, (p.sunAlt ?? 20) / 45));
+        const core = h > 0.35 ? "#fff4cc" : "#ffe0a8", ring = h > 0.35 ? "#f0b53d" : "#e8894a";
+        return (
+          <g pointerEvents="none">
+            <circle cx={orb.x} cy={orb.y} r={20 + 12 * h} fill="url(#sunGlow)" className={p.glow ? "breathe" : undefined} style={{ opacity: 0.55 + 0.45 * h }} />
+            <g className={p.glow ? "spin" : undefined} style={{ transformOrigin: `${orb.x}px ${orb.y}px` }}>
+              {Array.from({ length: 8 }, (_, k) => { const t = k / 8, x1 = orb.x + 12 * Math.sin(t * TAU), y1 = orb.y - 12 * Math.cos(t * TAU), x2 = orb.x + (15 + 3 * h) * Math.sin(t * TAU), y2 = orb.y - (15 + 3 * h) * Math.cos(t * TAU); return <line key={k} x1={r2(x1)} y1={r2(y1)} x2={r2(x2)} y2={r2(y2)} stroke={ring} strokeWidth={1.8} strokeLinecap="round" />; })}
+            </g>
+            <circle cx={orb.x} cy={orb.y} r={9} fill={core} stroke={ring} strokeWidth={2} />
+          </g>
+        );
+      })() : p.moon ? (
+        <g pointerEvents="none">
+          <circle cx={orb.x} cy={orb.y} r={13 + 7 * p.moon.lit} fill="url(#nightGlow)" className={p.glow ? "breathe" : undefined} style={{ opacity: 0.35 + 0.65 * p.moon.lit, animationDuration: "5s" }} />
+          <circle cx={orb.x} cy={orb.y} r={8} fill="#1d2b33" stroke="rgba(220,230,240,0.35)" strokeWidth={0.8} />
+          <path d={moonPath(orb.x, orb.y, 8, p.moon.phase)} fill="#eef1f4" />
+          <circle cx={orb.x - 2.5} cy={orb.y - 2} r={1.6} fill="#c9d0d6" opacity={0.6} />
+          <circle cx={orb.x + 2.2} cy={orb.y + 2.8} r={1.1} fill="#c9d0d6" opacity={0.5} />
+        </g>
       ) : (
-        <g pointerEvents="none"><circle cx={orb.x} cy={orb.y} r={14} fill="url(#nightGlow)" /><circle cx={orb.x} cy={orb.y} r={4.5} fill="#ffffff" /></g>
+        <g pointerEvents="none"><circle cx={orb.x} cy={orb.y} r={14} fill="url(#nightGlow)" className={p.glow ? "breathe" : undefined} /><circle cx={orb.x} cy={orb.y} r={4.5} fill="#ffffff" /></g>
       ))}
       <line x1={n1.x} y1={n1.y} x2={n2.x} y2={n2.y} stroke="#142d24" strokeWidth={2.5} strokeLinecap="round" pointerEvents="none" />
       <circle cx={n2.x} cy={n2.y} r={4} fill="#142d24" pointerEvents="none" />
@@ -290,9 +336,9 @@ function DialImpl(p: DialProps) {
         <circle cx={C} cy={C} r={62} fill="transparent" />
         {probeSlot ? (
           <g pointerEvents="none">
-            <rect x={128} y={150} width={104} height={44} rx={12} fill={rim} />
+            <rect x={138} y={149} width={84} height={48} rx={12} fill={rim} />
             <text x={C} y={167} textAnchor="middle" className="dial-act" fill="#f4efe3">{probeSlot.name.toUpperCase()}</text>
-            <text x={C} y={186} textAnchor="middle" className="dial-probe" fill="#f4efe3">{`${hm(probeSlot.m)}–${hm(probeSlot.m + 25)}`}</text>
+            <text x={C} y={187} textAnchor="middle" className="dial-probe" fill="#f4efe3">{hm(probeSlot.m)}</text>
           </g>
         ) : (
           <text x={C} y={p.timer.running || prog > 0.001 ? 162 : 168} textAnchor="middle" className="dial-act" fill={rim}>{p.timer.name.toUpperCase()}</text>

@@ -3,14 +3,16 @@ import { expect, test, type Page } from "@playwright/test";
 async function onboard(page: Page) {
   await page.goto("/");
   await page.getByRole("button", { name: "Get started" }).click();
+  await page.getByLabel("Your name").fill("Sam");
+  await page.getByRole("button", { name: "Continue" }).click();
   await page.getByLabel("Search a city").fill("Seattle");
   await page.getByRole("option", { name: /Seattle, Washington/ }).click();
   await expect(page.getByText(/Sunrise \d\d:\d\d · sunset \d\d:\d\d/)).toBeVisible();
-  for (let i = 0; i < 3; i++) await page.getByRole("button", { name: "Continue" }).click();
+  for (let i = 0; i < 2; i++) await page.getByRole("button", { name: "Continue" }).click();
   await page.getByRole("radio", { name: /Citrine/ }).click();
   await page.getByRole("button", { name: "Continue" }).click();
   await page.getByRole("button", { name: "Open Today" }).click();
-  await expect(page.getByRole("heading", { name: "Today" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: /^Good (morning|afternoon|evening|night), Sam$/ })).toBeVisible();
 }
 
 test("set up, plan a session, run the timer, and keep it after a reload", async ({ page }) => {
@@ -63,10 +65,16 @@ test("peaks count the days", async ({ page }) => {
   await page.getByRole("button", { name: "Add peak" }).click();
   await expect(page.getByRole("button", { name: "Mt. Rainier. Rename" })).toBeVisible();
   await expect(page.getByText(/days to go/)).toBeVisible();
+  await expect(page.getByRole("img", { name: /1 trail from today: Mt. Rainier, 0 of \d+ days worked/ })).toBeVisible();
+  await page.getByRole("button", { name: "Worked on Mt. Rainier today" }).click();
+  await expect(page.getByRole("img", { name: /Mt. Rainier, 1 of \d+ days worked/ })).toBeVisible();
+  await page.getByRole("button", { name: "Peaks settings" }).click();
+  await page.getByRole("radio", { name: /Trail map/ }).click();
+  await page.keyboard.press("Escape");
   await expect(page.getByRole("img", { name: /1 trail from today: Mt. Rainier/ })).toBeVisible();
-  await page.getByRole("button", { name: "Trail map" }).click();
-  await expect(page.getByRole("img", { name: /1 trail from today: Mt. Rainier/ })).toBeVisible();
-  await page.getByRole("button", { name: "Ascent" }).click();
+  await page.getByRole("button", { name: "Peaks settings" }).click();
+  await page.getByRole("radio", { name: /Ascent/ }).click();
+  await page.keyboard.press("Escape");
   await expect(page.getByRole("img", { name: /^Mt. Rainier: a trail up a mountain/ })).toBeVisible();
 });
 
@@ -88,32 +96,50 @@ test("debrief saves a journal page with mood and energy", async ({ page }) => {
   await expect(page.getByText(/^page · 9 weeks$/)).toBeVisible();
 });
 
-test("a planned bead can be ticked off and shows in play history", async ({ page }) => {
+test("planned beads are marked done or missed on the session cards", async ({ page }) => {
   await onboard(page);
-  await page.getByRole("button", { name: /^Open session, 19:00 to 19:25/ }).click();
-  await page.getByRole("button", { name: "Run" }).click();
-  await page.getByRole("button", { name: "Mark as done" }).click();
+  for (const [t, act] of [["19:00", "Run"], ["19:30", "Guitar"]]) {
+    await page.getByRole("button", { name: new RegExp(`^Open session, ${t} to`) }).click();
+    await page.getByRole("group", { name: "Activity for this session" }).getByRole("button", { name: act }).click();
+  }
+  const run = page.getByRole("group", { name: "Run at 19:00" });
+  await run.getByRole("button", { name: "Done" }).click();
+  await page.getByRole("group", { name: "Guitar at 19:30" }).getByRole("button", { name: "Missed" }).click();
+  await expect(page.getByText("Sessions · 1 done · 1 missed of 2")).toBeVisible();
   await expect(page.getByRole("button", { name: /^Run session, 19:00 to 19:25, done/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: /^Guitar session, 19:30 to 19:55, missed/ })).toBeVisible();
   await page.getByRole("button", { name: "Play history" }).click();
   const sheet = page.getByRole("dialog", { name: "Play history" });
-  await expect(sheet.getByText("Today · 1 of 1 done")).toBeVisible();
-  await sheet.getByRole("checkbox", { name: "Run at 19:00 done" }).click();
-  await expect(sheet.getByText("Today · 0 of 1 done")).toBeVisible();
-  await sheet.getByRole("group", { name: "View" }).getByRole("button", { name: "Blocks" }).click();
-  await expect(sheet.getByRole("button", { name: /: 0 of 1 done/ })).toBeVisible();
+  await expect(sheet.getByText("Today · 1 of 2 done")).toBeVisible();
+  await expect(sheet.getByText("Missed", { exact: true }).last()).toBeVisible();
+  await expect(sheet.getByRole("checkbox")).toHaveCount(0);
 });
 
-test("sleep and play are set with two-handle sliders", async ({ page }) => {
+test("a finished session makes the app glow", async ({ page }) => {
+  await page.clock.install();
+  await onboard(page);
+  await page.getByRole("button", { name: /^Start / }).click();
+  await page.clock.fastForward("25:05");
+  await expect(page.getByRole("alertdialog", { name: /25 minutes done/ })).toBeVisible();
+  await expect(page.locator(".finish-glow")).toBeVisible();
+  await page.getByRole("button", { name: "Take a break" }).click();
+  await expect(page.locator(".finish-glow")).toHaveCount(0);
+});
+
+test("sleep, work and play always add up to 24 hours", async ({ page }) => {
   await onboard(page);
   await page.getByRole("button", { name: "Edit" }).click();
-  const bed = page.getByRole("slider", { name: "Sleep starts" });
-  const before = await bed.getAttribute("aria-valuetext");
+  await expect(page.getByText(/= 24 h$/)).toBeVisible();
+  const bed = page.getByRole("slider", { name: "Sleep: Bedtime" });
   await bed.focus();
-  await page.keyboard.press("ArrowRight");
-  await page.keyboard.press("ArrowRight");
-  expect(await bed.getAttribute("aria-valuetext")).not.toBe(before);
-  const playEnd = page.getByRole("slider", { name: "Play ends" });
-  await playEnd.focus();
-  await page.keyboard.press("ArrowLeft");
-  await expect(playEnd).toHaveAttribute("aria-valuetext", /\d\d:\d\d/);
+  for (let i = 0; i < 8; i++) await page.keyboard.press("ArrowRight");
+  await expect(page.getByRole("slider", { name: "Play: Bedtime" })).toHaveAttribute("aria-valuetext", (await bed.getAttribute("aria-valuetext"))!);
+  const play = page.getByRole("slider", { name: "Play: Play starts" });
+  await play.focus();
+  for (let i = 0; i < 200; i++) await page.keyboard.press("ArrowRight");
+  const sum = await page.getByRole("img", { name: /: 24 hours$/ }).getAttribute("aria-label");
+  const parts = /Sleep (.+), work (.+), play (.+): 24 hours/.exec(sum!)!.slice(1);
+  const mins = (t: string) => Number(/(\d+) h/.exec(t)?.[1] ?? 0) * 60 + Number(/(\d+) min/.exec(t)?.[1] ?? 0);
+  expect(parts.reduce((a, t) => a + mins(t), 0)).toBe(1440);
+  expect(parts[2]).toBe("30 min");
 });

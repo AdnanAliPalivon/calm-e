@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Dial, type DialSlot, type SkyPart } from "@/ui/Dial";
+import { Dial, type DialSlot } from "@/ui/Dial";
 import { Sheet } from "@/ui/Sheet";
-import { DayRanges } from "@/ui/DayRanges";
-import { daySky } from "@/engines/sky";
+import { DayBudget } from "@/ui/DayBudget";
+import { daySky, moonNow, sunAltitude } from "@/engines/sky";
 import { useClock } from "@/domain/clock";
 import { update, useData } from "@/domain/store";
 import { TOTAL, useTimer } from "@/domain/timer";
-import { actColour, FOCUS, hm, setBeadDone, slotAt, slotStarts, SLEEP_K, uid, type Activity } from "@/domain/model";
+import { actColour, beadsOn, FOCUS, greeting, hm, PART, setBead, slotAt, slotStarts, SLEEP_K, uid, type Activity, type BeadState } from "@/domain/model";
 import { Guide } from "./Guide";
 import { SettingsSheet } from "./Settings";
 import { History } from "./History";
@@ -14,30 +14,34 @@ import { Todos } from "./Todos";
 
 const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+const MISSED = "#d0644f", DONE = "#2f8f5b";
 
 export function Today() {
   const d = useData();
   const s = d.settings, theme = s.theme;
   const { now, today } = useClock(s.location?.tz);
   const sky = useMemo(() => (s.location ? daySky(today, s.location) : null), [today, s.location]);
+  // The moon and the sun's height, from the engine, refreshed with the clock.
+  const moon = useMemo(() => moonNow(new Date()), [now]);
+  const sunAlt = useMemo(() => (s.location ? sunAltitude(new Date(), s.location) : null), [now, s.location]);
   const timer = useTimer();
   const [sel, setSel] = useState<number | null>(null);
   const [editing, setEditing] = useState(false);
   const [sheet, setSheet] = useState<null | "guide" | "settings" | "history">(null);
-  const [focusPart, setFocusPart] = useState<SkyPart | null>(null);
   const [draft, setDraft] = useState("");
 
   const acts = d.acts;
   const actOf = useCallback((id: string | undefined): Activity => acts.find((a) => a.id === id) ?? FOCUS, [acts]);
   const colourOf = (a: Activity) => actColour(theme, a.k);
   const starts = slotStarts(s);
-  const doneToday = d.log.filter((p) => p.date === today);
-  const doneSlots = new Set(doneToday.map((p) => p.slot));
+  const beads = beadsOn(d, today, today);
+  const stateOf = new Map(beads.map((b) => [b.m, b.state]));
   const slots: DialSlot[] = starts.map((m) => {
     const a = d.plan[m] ? actOf(d.plan[m]) : null;
-    return { m, name: a ? a.name : "Open", colour: a ? colourOf(a) : null, done: doneSlots.has(m) };
+    return { m, name: a ? a.name : "Open", colour: a ? colourOf(a) : null, state: a ? stateOf.get(m) ?? null : null };
   });
   const cur = slotAt(s, now);
+  const doneToday = d.log.filter((p) => p.date === today);
 
   // When idle and untouched, the timer follows the session you are in now.
   useEffect(() => {
@@ -71,32 +75,27 @@ export function Today() {
     if (sel != null) assign(sel, id);
     setDraft("");
   };
+  const mark = (m: number, act: string, state: BeadState) => update((x) => setBead(x, today, m, act, state));
 
-  const explain = useCallback((p: SkyPart) => { setFocusPart(p); setSheet("guide"); }, []);
   const toggle = useCallback(() => (timer.running ? timer.pause() : timer.start()), [timer]);
-
   const justDone = timer.finishedAt != null && Date.now() - timer.finishedAt < 10 * 60000;
   const status = sel != null
-    ? `${slots.find((x) => x.m === sel)?.name ?? "Open"} · ${hm(sel)}–${hm(sel + 25)}`
+    ? `${slots.find((x) => x.m === sel)?.name ?? "Open"} · starts ${hm(sel)}`
     : justDone ? "Session done. Take five minutes away from the screen."
     : !s.location ? "Add your location in Settings to see your sky."
-    : sky?.sunrise != null && sky.sunset != null ? `Daylight ${hm(sky.sunrise)}–${hm(sky.sunset)} · tap a bead to plan it`
+    : sky?.sunrise != null && sky.sunset != null ? `Daylight ${hm(sky.sunrise)}–${hm(sky.sunset)} · slide over the beads to plan`
     : sky?.polar === "night" ? "The sun stays below the horizon today." : "The sun stays up all day today.";
 
-  // sessions by activity
-  const groups = acts.map((a) => {
-    const planned = starts.filter((m) => d.plan[m] === a.id);
-    const done = doneToday.filter((p) => p.act === a.id).length;
-    return { a, planned, done };
-  }).filter((g) => g.planned.length || g.done);
-  const freeDone = doneToday.filter((p) => p.act === "focus").length;
+  const nDone = beads.filter((b) => b.state === "done").length, nMissed = beads.filter((b) => b.state === "missed").length;
+  const freeDone = doneToday.filter((p) => p.slot == null).length;
+  const part = PART[theme];
 
   return (
     <main className="screen wide" aria-labelledby="today-title">
       <header className="head rise">
         <div className="grow">
           <p className="kicker">{dateLine}</p>
-          <h1 id="today-title" className="title">Today</h1>
+          <h1 id="today-title" className="title" style={{ fontSize: s.name ? 28 : undefined }}>{greeting(date.getHours(), s.name)}</h1>
         </div>
         <button type="button" className="pill soft press" onClick={() => { setEditing(!editing); setSel(null); }} aria-expanded={editing} style={{ height: 36, padding: "0 14px", fontSize: 15, background: editing ? "var(--accent)" : undefined, color: editing ? "var(--accent-ink)" : undefined }}>{editing ? "Done" : "Edit"}</button>
         <button type="button" className="icon-btn press" onClick={() => setSheet("settings")} aria-label="Settings">
@@ -109,7 +108,7 @@ export function Today() {
 
       <div className="col">
         <section className="plate rise" style={{ animationDelay: ".06s" }} aria-label="Your day">
-          <button type="button" className="q press" onClick={() => explain("day")} aria-label="What the dial shows">?</button>
+          <button type="button" className="q press" onClick={() => setSheet("guide")} aria-label="What the dial shows">?</button>
           <Dial
             theme={theme}
             sky={sky}
@@ -117,13 +116,16 @@ export function Today() {
             sleepStart={s.sleepStart}
             sleepEnd={s.sleepEnd}
             sleepColour={actColour(theme, SLEEP_K)}
+            work={{ from: s.sleepEnd, to: s.playStart, colour: part.work, band: !s.workBeads }}
+            glow={s.glow}
+            moon={s.moonPhase ? moon : null}
+            sunAlt={sunAlt}
             slots={slots}
             sel={sel}
             focus={doneToday.map((p) => ({ at: p.at, colour: colourOf(actOf(p.act)) }))}
             timer={{ left: timer.left, total: TOTAL, running: timer.running, name: tAct.name, colour: colourOf(tAct) }}
             onPick={(m) => { setSel(sel === m ? null : m); setEditing(false); }}
             onToggle={toggle}
-            onExplain={explain}
           />
           <div className="controls">
             <button type="button" className="round press" onClick={timer.reset} aria-label="Reset timer">
@@ -136,7 +138,7 @@ export function Today() {
           <div className={sel != null ? "fold open" : "fold"}>
             <div>
               <div style={{ padding: "12px 16px 2px" }}>
-                <p className="small" style={{ margin: "0 0 8px", fontWeight: 600, color: "#4a5a51" }}>{sel != null ? `What is ${hm(sel)}–${hm(sel + 25)} for?` : ""}</p>
+                <p className="small" style={{ margin: "0 0 8px", fontWeight: 600, color: "#4a5a51" }}>{sel != null ? `What is ${hm(sel)} for?` : ""}</p>
                 <div className="chips" role="group" aria-label="Activity for this session">
                   {acts.map((a) => (
                     <button key={a.id} type="button" className="chip press" aria-pressed={sel != null && d.plan[sel] === a.id} onClick={() => sel != null && assign(sel, d.plan[sel] === a.id ? null : a.id)} style={{ display: "flex", alignItems: "center", gap: 8, color: "#142d24", background: sel != null && d.plan[sel] === a.id ? "rgba(20,45,36,0.14)" : "rgba(20,45,36,0.06)" }}>
@@ -145,13 +147,6 @@ export function Today() {
                   ))}
                   <button type="button" className="chip press" aria-pressed={sel != null && !d.plan[sel]} onClick={() => sel != null && assign(sel, null)} style={{ color: "#142d24", background: "rgba(20,45,36,0.06)" }}>Leave open</button>
                 </div>
-                {sel != null && d.plan[sel] && (
-                  <button type="button" className="pill press" aria-pressed={doneSlots.has(sel)} onClick={() => update((x) => setBeadDone(x, today, sel, d.plan[sel], !doneSlots.has(sel)))}
-                    style={{ marginTop: 10, width: "100%", display: "flex", alignItems: "center", justifyContent: "center", gap: 8, background: doneSlots.has(sel) ? colourOf(actOf(d.plan[sel])) : "rgba(20,45,36,0.08)", color: doneSlots.has(sel) ? "#fff" : "#142d24" }}>
-                    <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><path d="M3 8.5l3.2 3L13 4.5" /></svg>
-                    {doneSlots.has(sel) ? "Done · tap to undo" : "Mark as done"}
-                  </button>
-                )}
                 <div style={{ display: "flex", gap: 8, marginTop: 10 }}>
                   <input className="field" value={draft} onChange={(e) => setDraft(e.target.value)} onKeyDown={(e) => e.key === "Enter" && addAct()} placeholder="New activity, like Spanish" aria-label="New activity" maxLength={40} style={{ background: "rgba(20,45,36,0.06)", color: "#142d24" }} />
                   <button type="button" className="pill press" onClick={addAct} style={{ background: "#142d24", color: "#f6f3ea" }}>Add</button>
@@ -163,7 +158,7 @@ export function Today() {
           <div className={editing ? "fold open" : "fold"}>
             <div>
               <div style={{ margin: "12px 12px 0", borderRadius: 16, background: "rgba(255,255,255,0.6)", color: "#142d24" }}>
-                <DayRanges s={s} theme={theme} onChange={(patch) => update((x) => ({ ...x, settings: { ...x.settings, ...patch } }))} />
+                <DayBudget s={s} theme={theme} onChange={(next) => update((x) => ({ ...x, settings: next }))} />
               </div>
             </div>
           </div>
@@ -171,21 +166,35 @@ export function Today() {
       </div>
 
       <div className="col side">
-        <h2 className="section-label">Sessions · {doneToday.length} done of {starts.filter((m) => d.plan[m]).length} planned</h2>
-        <div className="card rise" style={{ animationDelay: ".12s" }}>
-          {groups.length === 0 && freeDone === 0 && <p className="row muted" style={{ margin: 0, fontSize: 15 }}>Nothing planned yet. Tap a bead on the ring to give a session a purpose.</p>}
-          {groups.map(({ a, planned, done }) => (
-            <div key={a.id} className="row">
-              <span aria-hidden="true" style={{ width: 26, height: 26, borderRadius: 8, background: colourOf(a), flex: "none" }} />
-              <span style={{ flex: 1, minWidth: 0 }}>
-                <span style={{ display: "block" }}>{a.name}</span>
-                <span className="small muted">{planned.length ? `${planned.length} × 25 min · from ${hm(planned[0])}` : "Unplanned"}</span>
-              </span>
-              <span className="small muted" style={{ fontVariantNumeric: "tabular-nums" }}>{done}/{planned.length || done}</span>
-            </div>
-          ))}
+        <h2 className="section-label">Sessions · {nDone} done{nMissed ? ` · ${nMissed} missed` : ""} of {beads.length}</h2>
+        <div className="card rise" style={{ animationDelay: ".12s" }} role="list" aria-label="Today’s planned sessions">
+          {beads.length === 0 && <p className="row muted" style={{ margin: 0, fontSize: 15 }}>Nothing planned yet. Slide over the beads on the ring and tap one to give it a purpose.</p>}
+          {beads.map((b) => {
+            const a = actOf(b.act), c = colourOf(a);
+            const bg = b.state === "done" ? `color-mix(in srgb, ${DONE} 12%, transparent)` : b.state === "missed" ? `color-mix(in srgb, ${MISSED} 10%, transparent)` : undefined;
+            return (
+              <div key={b.m} role="listitem" className="row bead-row" style={{ background: bg }}>
+                <span className="bead-time">{hm(b.m)}</span>
+                <span aria-hidden="true" className="bead-dot" style={{ background: b.state === "missed" ? "transparent" : c, borderColor: b.state === "missed" ? MISSED : c, opacity: b.state ? 1 : 0.55 }} />
+                <span style={{ flex: 1, minWidth: 0 }}>
+                  <span style={{ display: "block" }}>{a.name}</span>
+                  <span className="small" style={{ color: b.state === "done" ? DONE : b.state === "missed" ? MISSED : "var(--label3)", fontWeight: 600 }}>{b.state === "done" ? "Done" : b.state === "missed" ? "Missed" : "Not marked"}</span>
+                </span>
+                <span className="marks" role="group" aria-label={`${a.name} at ${hm(b.m)}`}>
+                  <button type="button" className="mk press" aria-pressed={b.state === "done"} aria-label="Done" onClick={() => mark(b.m, b.act, b.state === "done" ? null : "done")}
+                    style={b.state === "done" ? { background: DONE, color: "#fff", borderColor: DONE } : undefined}>
+                    <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><path d="M3 8.5l3.2 3L13 4.5" /></svg>
+                  </button>
+                  <button type="button" className="mk press" aria-pressed={b.state === "missed"} aria-label="Missed" onClick={() => mark(b.m, b.act, b.state === "missed" ? null : "missed")}
+                    style={b.state === "missed" ? { background: MISSED, color: "#fff", borderColor: MISSED } : undefined}>
+                    <svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round"><path d="M4 4l8 8M12 4l-8 8" /></svg>
+                  </button>
+                </span>
+              </div>
+            );
+          })}
           {freeDone > 0 && (
-            <div className="row"><span aria-hidden="true" style={{ width: 26, height: 26, borderRadius: 8, border: "2px solid var(--label3)", flex: "none" }} /><span style={{ flex: 1 }}>Focus</span><span className="small muted">{freeDone} done</span></div>
+            <div className="row"><span className="bead-time" /><span aria-hidden="true" className="bead-dot" style={{ borderColor: "var(--label3)" }} /><span style={{ flex: 1 }}>Unplanned focus</span><span className="small muted">{freeDone} done</span></div>
           )}
         </div>
         <h2 className="section-label">To-do</h2>
@@ -193,10 +202,11 @@ export function Today() {
       </div>
 
       <Sheet open={sheet === "guide"} title="The dial" onClose={() => setSheet(null)}>
-        <Guide sky={sky} place={s.location?.name ?? null} focus={focusPart} theme={theme} sleep={[s.sleepStart, s.sleepEnd]} now={now} actColour={colourOf(tAct)} />
+        <Guide sky={sky} place={s.location?.name ?? null} now={now} sleep={[s.sleepStart, s.sleepEnd]} work={[s.sleepEnd, s.playStart]} play={[s.playStart, s.sleepStart]}
+          colours={{ ...part, act: colourOf(tAct) }} moon={moon} />
       </Sheet>
       <Sheet open={sheet === "settings"} title="Settings" onClose={() => setSheet(null)}>
-        <SettingsSheet onGuide={() => { setFocusPart(null); setSheet("guide"); }} onEdit={() => { setSheet(null); setEditing(true); }} />
+        <SettingsSheet onGuide={() => setSheet("guide")} onEdit={() => { setSheet(null); setEditing(true); }} />
       </Sheet>
       <Sheet open={sheet === "history"} title="Play history" onClose={() => setSheet(null)}>
         <History today={today} theme={theme} />

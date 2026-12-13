@@ -4,6 +4,8 @@ import { Today } from "@/features/Today";
 import { Peaks } from "@/features/Peaks";
 import { Debrief } from "@/features/Debrief";
 import { Onboarding } from "@/features/Onboarding";
+import { TimerContext, useTimerEngine } from "@/domain/timer";
+import { actColour, FOCUS } from "@/domain/model";
 
 type Tab = "today" | "peaks" | "debrief";
 const read = (): Tab => (["peaks", "debrief"].includes(location.hash.slice(2)) ? (location.hash.slice(2) as Tab) : "today");
@@ -14,6 +16,15 @@ export function App() {
   const d = useData();
   const theme = d.settings.theme;
   const [tab, setTab] = useState<Tab>(read);
+  const timer = useTimerEngine();
+  const ended = timer.ended;
+  const endedAct = ended ? d.acts.find((a) => a.id === ended.act) ?? FOCUS : null;
+  const glowColour = endedAct ? (endedAct.k < 0 ? "#e3a514" : actColour(theme, endedAct.k)) : "transparent";
+  useEffect(() => {
+    if (!ended) return;
+    const t = window.setTimeout(timer.dismiss, 20000);
+    return () => window.clearTimeout(t);
+  }, [ended]);
   useEffect(() => {
     const on = () => { setTab(read()); window.scrollTo({ top: 0 }); };
     window.addEventListener("hashchange", on);
@@ -28,6 +39,7 @@ export function App() {
   }, [tab, d.settings.onboarded]);
 
   return (
+    <TimerContext.Provider value={timer}>
     <div className="ce" data-theme={theme}>
       <div className="blobs" aria-hidden="true">
         <span style={{ width: 360, height: 360, left: -120, top: -60, background: "#1f8a68" }} />
@@ -55,6 +67,20 @@ export function App() {
           </nav>
         </>
       )}
+      {ended && endedAct && (
+        <>
+          <div className="finish-glow" aria-hidden="true" style={{ ["--glow" as string]: glowColour }} />
+          <div className="finish-card pop" role="alertdialog" aria-labelledby="fin-t" aria-describedby="fin-d">
+            <span className="finish-ring" style={{ background: glowColour }} aria-hidden="true">
+              <svg width="26" height="26" viewBox="0 0 16 16" fill="none" stroke="#fff" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><path d="M3 8.5l3.2 3L13 4.5" /></svg>
+            </span>
+            <h2 id="fin-t">{endedAct.name} · 25 minutes done</h2>
+            <p id="fin-d">Well done. Stand up, look far away, and take five.</p>
+            <button type="button" className="pill primary press" autoFocus onClick={timer.dismiss}>Take a break</button>
+          </div>
+        </>
+      )}
     </div>
+    </TimerContext.Provider>
   );
 }

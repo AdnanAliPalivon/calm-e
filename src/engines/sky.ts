@@ -39,3 +39,18 @@ export function sunUp(sky: DaySky, m: number): boolean {
   if (sky.sunset != null) return m < sky.sunset;
   return sky.polar === "day";
 }
+
+export { moonNow, sunAltitude } from "./astronomy";
+
+/** The usual name for a moon phase angle from the engine. */
+export function moonName(phase: number): string {
+  const p = ((phase % 360) + 360) % 360;
+  if (p < 6 || p >= 354) return "New moon";
+  if (p < 84) return "Waxing crescent";
+  if (p < 96) return "First quarter";
+  if (p < 174) return "Waxing gibbous";
+  if (p < 186) return "Full moon";
+  if (p < 264) return "Waning gibbous";
+  if (p < 276) return "Last quarter";
+  return "Waning crescent";
+}

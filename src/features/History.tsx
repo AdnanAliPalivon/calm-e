@@ -1,6 +1,6 @@
 import { useState } from "react";
-import { update, useData } from "@/domain/store";
-import { actColour, addDays, beadsOn, dayNumber, FOCUS, hm, MONTHS, niceDate, setBeadDone, type ThemeId } from "@/domain/model";
+import { useData } from "@/domain/store";
+import { actColour, addDays, beadsOn, dayNumber, FOCUS, hm, MONTHS, niceDate, type ThemeId } from "@/domain/model";
 import type { DateKey } from "@/engines/types";
 
 /** Your planned play beads over a month or a year, how many got done, and a day's beads to tick off. */
@@ -15,14 +15,14 @@ export function History({ today, theme }: { today: DateKey; theme: ThemeId }) {
   const yearStart = `${y}-01-01` as DateKey, daysInYear = dayNumber(`${y + 1}-01-01` as DateKey) - dayNumber(yearStart);
   const yearKeys = Array.from({ length: daysInYear }, (_, i) => addDays(yearStart, i));
   const stat = (k: DateKey) => {
-    if (k > today) return { planned: 0, done: 0 };
+    if (k > today) return { planned: 0, done: 0, missed: 0 };
     const b = beadsOn(d, k, today);
-    return { planned: b.length, done: b.filter((x) => x.done).length };
+    return { planned: b.length, done: b.filter((x) => x.state === "done").length, missed: b.filter((x) => x.state === "missed").length };
   };
   const yearStats = yearKeys.map(stat);
   const stats = range === "month" ? monthKeys.map(stat) : yearStats;
   const planned = stats.reduce((a, s) => a + s.planned, 0), done = stats.reduce((a, s) => a + s.done, 0);
-  const kept = stats.filter((s) => s.planned && s.done === s.planned).length;
+  const missed = stats.reduce((a, s) => a + s.missed, 0);
   const monthStats = Array.from({ length: 12 }, (_, i) => {
     const st = yearStats.filter((_, j) => Number(yearKeys[j].slice(5, 7)) === i + 1);
     return { planned: st.reduce((a, s) => a + s.planned, 0), done: st.reduce((a, s) => a + s.done, 0) };
@@ -33,7 +33,6 @@ export function History({ today, theme }: { today: DateKey; theme: ThemeId }) {
     !s.planned ? "var(--fill)" : `color-mix(in srgb, var(--accent) ${Math.round(18 + (82 * s.done) / s.planned)}%, var(--card))`;
   const actOf = (id: string) => d.acts.find((a) => a.id === id) ?? FOCUS;
   const beads = beadsOn(d, day, today);
-  const canTick = day <= today;
   const say = (s: { planned: number; done: number }) => (s.planned ? `${s.done} of ${s.planned} done` : "nothing planned");
 
   return (
@@ -49,7 +48,7 @@ export function History({ today, theme }: { today: DateKey; theme: ThemeId }) {
         </div>
       </div>
       <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0,1fr))", gap: 8, margin: "14px 0" }}>
-        {[[planned, "beads planned"], [done, "done"], [kept, kept === 1 ? "day fully kept" : "days fully kept"]].map(([v, l]) => (
+        {[[planned, "beads planned"], [done, "done"], [missed, "missed"]].map(([v, l]) => (
           <div key={String(l)} className="card" style={{ margin: 0, padding: "10px 12px" }}>
             <div style={{ font: "700 22px var(--title)", fontVariantNumeric: "tabular-nums" }}>{v}</div>
             <div className="small muted">{l}</div>
@@ -100,24 +99,21 @@ export function History({ today, theme }: { today: DateKey; theme: ThemeId }) {
 
       {range === "month" && (
         <section aria-label={`Beads on ${niceDate(day)}`} style={{ marginTop: 18 }}>
-          <h3 className="section-label" style={{ margin: "0 4px 6px" }}>{day === today ? "Today" : niceDate(day)} · {beads.filter((b) => b.done).length} of {beads.length} done</h3>
+          <h3 className="section-label" style={{ margin: "0 4px 6px" }}>{day === today ? "Today" : niceDate(day)} · {beads.filter((b) => b.state === "done").length} of {beads.length} done</h3>
           <div className="card" style={{ margin: 0 }}>
             {beads.length === 0 && <p className="row muted" style={{ margin: 0, fontSize: 15 }}>{day > today ? "This day hasn’t come yet." : "No beads were planned this day."}</p>}
             {beads.map((b) => {
               const a = actOf(b.act), c = actColour(theme, a.k);
               return (
                 <div key={b.m} className="row">
-                  <span aria-hidden="true" style={{ width: 14, height: 14, borderRadius: 7, background: b.done ? c : "transparent", border: `2px solid ${c}`, flex: "none" }} />
+                  <span aria-hidden="true" style={{ width: 14, height: 14, borderRadius: 7, background: b.state === "done" ? c : "transparent", border: `2px ${b.state === "missed" ? "dashed #d0644f" : `solid ${c}`}`, flex: "none" }} />
                   <span style={{ flex: 1, minWidth: 0 }}>{a.name}<span className="small muted" style={{ display: "block" }}>{hm(b.m)}–{hm(b.m + 25)}</span></span>
-                  <button type="button" role="checkbox" className="check press" aria-checked={b.done} disabled={!canTick} aria-label={`${a.name} at ${hm(b.m)} done`}
-                    onClick={() => update((x) => setBeadDone(x, day, b.m, b.act, !b.done))} style={{ width: 30, height: 30, borderRadius: 15 }}>
-                    {b.done && <svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round"><path d="M3 8.5l3.2 3L13 4.5" /></svg>}
-                  </button>
+                  <span className="small" style={{ fontWeight: 600, color: b.state === "done" ? c : b.state === "missed" ? "#d0644f" : "var(--label3)" }}>{b.state === "done" ? "Done" : b.state === "missed" ? "Missed" : "Not marked"}</span>
                 </div>
               );
             })}
           </div>
-          <p className="note" style={{ margin: "8px 4px 0" }}>A bead fills in when its 25-minute timer finishes, or when you tick it here.</p>
+          <p className="note" style={{ margin: "8px 4px 0" }}>Mark beads done or missed on the Sessions card on Today.</p>
         </section>
       )}
     </div>

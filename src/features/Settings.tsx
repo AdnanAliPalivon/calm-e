@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
 import { replaceAll, update, useData } from "@/domain/store";
-import { defaults, hm, sanitize, THEMES, type ThemeId } from "@/domain/model";
+import { defaults, hm, sanitize, THEMES, type Settings, type ThemeId } from "@/domain/model";
 import { PlaceSearch } from "@/ui/PlaceSearch";
 
 export function ThemeCards({ value, onPick, wide }: { value: ThemeId; onPick: (t: ThemeId) => void; wide?: boolean }) {
@@ -27,10 +27,21 @@ export function ThemeCards({ value, onPick, wide }: { value: ThemeId; onPick: (t
   );
 }
 
+/** An on/off switch row. */
+export function Switch({ label, note, on, onChange }: { label: string; note?: string; on: boolean; onChange: (v: boolean) => void }) {
+  return (
+    <button type="button" role="switch" aria-checked={on} className="row press switch-row" onClick={() => onChange(!on)} style={{ width: "100%", border: 0, background: "none", textAlign: "left" }}>
+      <span style={{ flex: 1, minWidth: 0 }}>{label}{note && <span className="small muted" style={{ display: "block" }}>{note}</span>}</span>
+      <span className="switch" aria-hidden="true"><span /></span>
+    </button>
+  );
+}
+
 export function SettingsSheet({ onGuide, onEdit }: { onGuide: () => void; onEdit: () => void }) {
   const d = useData();
   const s = d.settings;
   const [locOpen, setLocOpen] = useState(false);
+  const set = (patch: Partial<Settings>) => update((x) => ({ ...x, settings: { ...x.settings, ...patch } }));
   const [erase, setErase] = useState(false);
   const [msg, setMsg] = useState("");
   const file = useRef<HTMLInputElement>(null);
@@ -55,7 +66,14 @@ export function SettingsSheet({ onGuide, onEdit }: { onGuide: () => void; onEdit
   };
   return (
     <>
-      <h3 className="section-label" style={{ marginTop: 14 }}>Theme</h3>
+      <h3 className="section-label" style={{ marginTop: 14 }}>You</h3>
+      <div className="card">
+        <label className="row" style={{ gap: 12 }}>
+          <span style={{ flex: "none" }}>Name</span>
+          <input className="field" value={s.name} onChange={(e) => set({ name: e.target.value.slice(0, 40) })} placeholder="What should Calm-e call you?" style={{ background: "none", textAlign: "right", padding: 0 }} />
+        </label>
+      </div>
+      <h3 className="section-label">Theme</h3>
       <div style={{ padding: "0 16px" }}>
         <ThemeCards value={s.theme} onPick={(theme) => update((x) => ({ ...x, settings: { ...x.settings, theme } }))} />
       </div>
@@ -69,8 +87,15 @@ export function SettingsSheet({ onGuide, onEdit }: { onGuide: () => void; onEdit
           <PlaceSearch value={s.location} onPick={(location) => { update((x) => ({ ...x, settings: { ...x.settings, location } })); setLocOpen(false); }} />
         </div></div></div>
         <button type="button" className="row press" onClick={onEdit} style={{ width: "100%", border: 0, background: "none", textAlign: "left" }}>
-          <span style={{ flex: 1 }}>Sleep and play</span><span className="muted" style={{ fontSize: 15 }}>{hm(s.sleepStart)}–{hm(s.sleepEnd)} · {hm(s.playStart)}–{hm(s.playEnd % 1440)}</span><span aria-hidden="true" style={{ color: "var(--label3)" }}>›</span>
+          <span style={{ flex: 1 }}>Sleep, work and play</span><span className="muted" style={{ fontSize: 15 }}>{hm(s.sleepEnd)} · {hm(s.playStart)} · {hm(s.sleepStart)}</span><span aria-hidden="true" style={{ color: "var(--label3)" }}>›</span>
         </button>
+        <Switch label="Beads in work hours" note="Off: beads only in play time." on={s.workBeads} onChange={(v) => set({ workBeads: v })} />
+      </div>
+
+      <h3 className="section-label">The dial</h3>
+      <div className="card">
+        <Switch label="Glowing sun and moon" note="Sunrise and sunset glow as they near; the sun and moon breathe." on={s.glow} onChange={(v) => set({ glow: v })} />
+        <Switch label="Moon phase" note="Draw tonight’s real moon at night." on={s.moonPhase} onChange={(v) => set({ moonPhase: v })} />
         <button type="button" className="row press" onClick={onGuide} style={{ width: "100%", border: 0, background: "none", textAlign: "left" }}>
           <span style={{ flex: 1 }}>What the dial shows</span><span aria-hidden="true" style={{ color: "var(--label3)" }}>›</span>
         </button>

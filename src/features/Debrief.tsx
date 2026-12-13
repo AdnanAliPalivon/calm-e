@@ -2,7 +2,6 @@ import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { update, useData } from "@/domain/store";
 import { useClock } from "@/domain/clock";
 import { addDays, dayNumber, niceDate, uid } from "@/domain/model";
-import { Todos } from "./Todos";
 import { Face, faceColour } from "@/ui/Face";
 import { Sheet } from "@/ui/Sheet";
 import type { DateKey } from "@/engines/types";
@@ -32,7 +31,6 @@ type SR = { lang: string; continuous: boolean; interimResults: boolean; onresult
 export function Debrief() {
   const { entries, settings } = useData();
   const { today } = useClock(settings.location?.tz);
-  const [mode, setMode] = useState<"journal" | "note" | "todo">("journal");
   const [moodV, setMoodV] = useState(0);
   const [energyV, setEnergyV] = useState(0);
   const mood = Math.round(moodV), energy = Math.round(energyV);
@@ -68,11 +66,11 @@ export function Debrief() {
 
   const save = () => {
     const text = body.trim();
-    if (!text && !(mode === "journal" && (mood || energy))) { setMsg(mode === "note" ? "Write something first." : "Note your mood, or write a line, first."); return; }
+    if (!text && !(mood || energy)) { setMsg("Slide your mood, or write a line, first."); return; }
     try { rec.current?.stop(); } catch { /* */ }
-    update((d) => ({ ...d, entries: [...d.entries, { id: uid(), date: today, at: Date.now(), kind: mode === "note" ? "note" : "journal", mood: mode === "journal" ? mood : 0, energy: mode === "journal" ? energy : 0, type: mode === "journal" ? kind : "note", text }] }));
+    update((d) => ({ ...d, entries: [...d.entries, { id: uid(), date: today, at: Date.now(), kind: "journal", mood, energy, type: kind, text }] }));
     setBody(""); setMoodV(0); setEnergyV(0);
-    setMsg(mode === "note" ? "Note saved." : "Saved. Well done for showing up for yourself today.");
+    setMsg("Saved. Well done for showing up for yourself today.");
   };
 
   // nine weeks of moods, newest last
@@ -99,17 +97,10 @@ export function Debrief() {
           <h1 id="debrief-title" className="title">Debrief</h1>
         </div>
       </header>
-      <div style={{ padding: "8px 16px 0" }}>
-        <div className="seg" role="group" aria-label="Write">
-          {(["journal", "note", "todo"] as const).map((x) => <button key={x} type="button" aria-pressed={mode === x} onClick={() => { setMode(x); setMsg(""); }} style={{ minHeight: 36, fontSize: 15 }}>{x === "todo" ? "To-do" : x[0].toUpperCase() + x.slice(1)}</button>)}
-        </div>
-      </div>
 
-      {mode === "todo" ? (
-        <><h2 className="section-label">To-do</h2><Todos /></>
-      ) : (
+      {(
         <>
-          {mode === "journal" && (
+          {(
             <section className="card rise" style={{ marginTop: 14, padding: 16 }}>
               <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
                 <Face mood={moodV} energy={energyV} label={mood || energy ? `A face that looks ${mood ? MOODS[mood - 1].toLowerCase() : "unsure"}, with ${energy ? ENERGY[energy - 1].toLowerCase() : "unnoted"} energy` : "A face waiting for your answer"} />
@@ -125,7 +116,7 @@ export function Debrief() {
               </div></div>
             </section>
           )}
-          {mode === "journal" && (
+          {(
             <>
               <h2 className="section-label">Write a page</h2>
               <div className="chips" role="group" aria-label="Page type" style={{ padding: "0 16px", flexWrap: "nowrap", overflowX: "auto", scrollbarWidth: "none" }}>
@@ -134,7 +125,7 @@ export function Debrief() {
             </>
           )}
           <section className="card rise" style={{ marginTop: 12, padding: 14 }}>
-            <label htmlFor="page" style={{ display: "block", font: "600 20px var(--title)", marginBottom: 8 }}>{mode === "note" ? "A quick note" : k[2]}</label>
+            <label htmlFor="page" style={{ display: "block", font: "600 20px var(--title)", marginBottom: 8 }}>{k[2]}</label>
             <textarea id="page" className="field" value={body} onChange={(e) => setBody(e.target.value)} placeholder="Write, or tap the mic and talk." rows={6} />
             <div style={{ display: "flex", alignItems: "center", gap: 10, marginTop: 10 }}>
               <button type="button" className="icon-btn mic press" aria-pressed={listening} aria-label={listening ? "Stop dictation" : "Dictate"} onClick={mic} style={{ width: 44, height: 44, borderRadius: 22 }}>

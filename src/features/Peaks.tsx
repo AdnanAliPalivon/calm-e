@@ -1,12 +1,16 @@
 import { useState } from "react";
 import { update, useData } from "@/domain/store";
 import { useClock } from "@/domain/clock";
-import { addDays, dayNumber, isDateKey, niceDate, uid, type Peak, type PeakView } from "@/domain/model";
+import { actColour, addDays, dayNumber, isDateKey, niceDate, uid, workedDays, type Peak, type PeakView } from "@/domain/model";
+import { Sheet } from "@/ui/Sheet";
 import { AscentScene, GOAL_COLOURS, MapScene, RangeScene, type Goal } from "./PeakScenes";
 import type { DateKey } from "@/engines/types";
 
 export function Peaks() {
-  const { peaks, settings } = useData();
+  const data = useData();
+  const { peaks, settings, acts } = data;
+  const [opts, setOpts] = useState(false);
+  const [linkAct, setLinkAct] = useState<string | null>(null);
   const theme = settings.theme, view = settings.peakView;
   const [sel, setSel] = useState<string | null>(null);
   const setView = (v: PeakView) => update((d) => ({ ...d, settings: { ...d.settings, peakView: v } }));
@@ -22,8 +26,9 @@ export function Peaks() {
   const [page, setPage] = useState(0);
   const goalOf = (p: Peak, i = 0): Goal => {
     const total = Math.max(1, dayNumber(p.date) - dayNumber(p.set)), left = dayNumber(p.date) - dayNumber(today);
-    const done = Math.max(0, Math.min(total, total - left));
-    return { ...p, i, total, left, done, f: Math.max(0.02, Math.min(1, done / total)) };
+    const gone = Math.max(0, Math.min(total, total - left));
+    const worked = [...workedDays(data, p)].filter((k) => k >= p.set && k <= p.date).length;
+    return { ...p, i, total, left, done: gone, worked, f: Math.max(0.02, Math.min(1, worked / total)), t: gone / total };
   };
   // The picture holds three trails: the next three peaks, topped up with the latest reached ones.
   const inScene = [...upcoming, ...sorted.filter((p) => p.date < today).reverse()].slice(0, 3).map((p, i) => goalOf(p, i));
@@ -41,12 +46,25 @@ export function Peaks() {
       <svg aria-hidden="true" width="13" height="13" viewBox="0 0 14 14" fill="none" stroke="var(--label3)" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" style={{ flex: "none" }}><path d="M9.5 2.5l2 2L5 11H3V9z" /></svg>
     </button>
   );
+  const workedToday = (p: Peak) => workedDays(data, p).has(today);
+  const tickToday = (p: Peak) => update((d) => ({ ...d, peaks: d.peaks.map((x) => (x.id === p.id ? { ...x, days: x.days.includes(today) ? x.days.filter((k) => k !== today) : [...x.days, today] } : x)) }));
+  const viaAct = (p: Peak) => !!p.act && data.log.some((x) => x.act === p.act && x.date === today);
+  const todayBtn = (p: Peak, wide?: boolean) => {
+    const on = workedToday(p), locked = viaAct(p);
+    return (
+      <button type="button" className="worked press" aria-pressed={on} disabled={locked} onClick={() => tickToday(p)} style={{ width: wide ? "100%" : undefined }}
+        aria-label={`Worked on ${p.name} today`}>
+        <svg aria-hidden="true" width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><path d="M3 8.5l3.2 3L13 4.5" /></svg>
+        {on ? (locked ? `Done today · ${acts.find((a) => a.id === p.act)?.name ?? ""}` : "Worked on it today") : "Worked on it today?"}
+      </button>
+    );
+  };
   const add = () => {
     const n = name.trim().slice(0, 60);
     if (!n) { setErr("Give your peak a name."); return; }
     if (!isDateKey(date)) { setErr("Pick a date."); return; }
-    update((d) => ({ ...d, peaks: [...d.peaks, { id: uid(), name: n, date: date as DateKey, set: today }] }));
-    setName(""); setErr(""); setAdding(false);
+    update((d) => ({ ...d, peaks: [...d.peaks, { id: uid(), name: n, date: date as DateKey, set: today, days: [], act: linkAct }] }));
+    setName(""); setErr(""); setAdding(false); setLinkAct(null);
   };
   return (
     <main className="screen peaks" aria-labelledby="peaks-title">
@@ -55,6 +73,9 @@ export function Peaks() {
           <p className="kicker">{next ? `Next: ${next.name} in ${dayNumber(next.date) - dayNumber(today)} ${dayNumber(next.date) - dayNumber(today) === 1 ? "day" : "days"}` : "What are you working toward?"}</p>
           <h1 id="peaks-title" className="title">Peaks</h1>
         </div>
+        <button type="button" className="icon-btn press" onClick={() => setOpts(true)} aria-label="Peaks settings" style={{ width: 44, height: 44, borderRadius: 22 }}>
+          <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M4 7h10M18 7h2M4 17h4M12 17h8" /><circle cx="16" cy="7" r="2.2" /><circle cx="10" cy="17" r="2.2" /></svg>
+        </button>
         <button type="button" className="icon-btn press" onClick={() => setAdding(!adding)} aria-expanded={adding} aria-label={adding ? "Close" : "Add a peak"} style={{ width: 44, height: 44, borderRadius: 22, background: "var(--accent)", color: "var(--accent-ink)" }}>
           <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" style={{ transition: "transform .35s cubic-bezier(.3,1.4,.5,1)", transform: `rotate(${adding ? 45 : 0}deg)` }}><path d="M8 2v12M2 8h12" /></svg>
         </button>
@@ -65,6 +86,11 @@ export function Peaks() {
           <input id="peak-name" className="field" value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === "Enter" && add()} placeholder="Spring marathon, Mt. Rainier…" maxLength={60} style={{ margin: "4px 0 10px" }} />
           <label className="small muted" htmlFor="peak-date">Date</label>
           <input id="peak-date" className="field" type="date" value={date} min={today} onChange={(e) => setDate(e.target.value)} style={{ margin: "4px 0 12px" }} />
+          <p className="small muted" style={{ margin: "0 0 6px" }}>Counts as a day of work when you finish a bead of…</p>
+          <div className="chips" role="group" aria-label="Linked activity" style={{ marginBottom: 12 }}>
+            <button type="button" className="chip press" aria-pressed={linkAct == null} onClick={() => setLinkAct(null)}>Only when I tick it</button>
+            {acts.map((a) => <button key={a.id} type="button" className="chip press" aria-pressed={linkAct === a.id} onClick={() => setLinkAct(a.id)} style={{ display: "flex", alignItems: "center", gap: 6 }}><span aria-hidden="true" style={{ width: 9, height: 9, borderRadius: 5, background: actColour(theme, a.k) }} />{a.name}</button>)}
+          </div>
           <p className="small" aria-live="polite" style={{ margin: "0 0 8px", color: "#c2372d", minHeight: 0 }}>{err}</p>
           <button type="button" className="big-btn press" onClick={add}>Add peak</button>
         </div>
@@ -74,13 +100,6 @@ export function Peaks() {
           <p style={{ margin: 0, font: "600 20px var(--title)" }}>Name your first peak</p>
           <p className="muted" style={{ margin: "6px 0 14px", fontSize: 15 }}>A race, a summit, a first powder day. Calm-e counts the days for you.</p>
           <button type="button" className="pill primary press" onClick={() => setAdding(true)}>Add a peak</button>
-        </div>
-      )}
-      {peaks.length > 0 && (
-        <div style={{ padding: "6px 16px 12px" }}>
-          <div className="seg" role="group" aria-label="How to draw your peaks">
-            {([["range", "Range"], ["map", "Trail map"], ["ascent", "Ascent"]] as const).map(([v, l]) => <button key={v} type="button" aria-pressed={view === v} onClick={() => setView(v)}>{l}</button>)}
-          </div>
         </div>
       )}
       {peaks.length > 0 && view !== "ascent" && (
@@ -99,8 +118,9 @@ export function Peaks() {
                     </button>
                     <div style={{ flex: 1, minWidth: 0 }}>
                       {nameOf(p)}
-                      <div className="small muted">{niceDate(p.date)} · {g.left >= 0 ? `day ${g.done} of ${g.total}` : "reached"}</div>
-                      <div className="bar-track" style={{ marginTop: 6 }}><div className="bar-fill" style={{ width: `${Math.max(3, Math.round(g.f * 100))}%`, background: c }} /></div>
+                      <div className="small muted">{niceDate(p.date)} · {g.worked} {g.worked === 1 ? "day" : "days"} worked of {g.total}</div>
+                      <div className="bar-track" style={{ marginTop: 6, position: "relative", overflow: "visible" }}><div className="bar-fill" style={{ width: `${Math.max(3, Math.round(g.f * 100))}%`, background: c }} /><span className="bar-now" style={{ left: `${Math.round(g.t * 100)}%` }} title="Where the calendar is" /></div>
+                      <div style={{ marginTop: 8 }}>{todayBtn(p)}</div>
                     </div>
                     <Count g={g} />
                     <button type="button" className="press" onClick={() => remove(p)} aria-label={`Remove ${p.name}`} style={{ width: 32, height: 32, borderRadius: 16, border: 0, background: "var(--fill)", color: "var(--label2)", fontSize: 17, flex: "none" }}>×</button>
@@ -108,7 +128,7 @@ export function Peaks() {
                 );
               })}
             </div>
-            <p className="note">{sorted.length > 3 ? "The picture shows your next three peaks. " : ""}Each trail starts on the day you named the peak, and the marker climbs as the days pass. Tents mark each quarter of the way. Tap a trail or a peak to follow it.</p>
+            <p className="note">{sorted.length > 3 ? "The picture shows your next three peaks. " : ""}You climb one step for each day you work toward a peak: tick it here, or link an activity so its finished beads count. The hollow dot shows where the calendar is; stay ahead of it. Tents mark each quarter of the way.</p>
           </div>
         </div>
       )}
@@ -124,13 +144,14 @@ export function Peaks() {
                     <div style={{ flex: 1, minWidth: 0 }}>
                       {nameOf(p, true)}
                       <div className="muted" style={{ fontSize: 15 }}>{niceDate(p.date)}</div>
-                      <div className="small muted" style={{ marginTop: 2 }}>{g.left >= 0 ? `Day ${g.done} of ${g.total} on the trail` : "Reached"}</div>
+                      <div className="small muted" style={{ marginTop: 2 }}>{g.worked} {g.worked === 1 ? "day" : "days"} worked · {g.left >= 0 ? `day ${g.done} of ${g.total}` : "reached"}</div>
                     </div>
                     <div style={{ textAlign: "right" }}>
                       <Count g={g} big />
                       <button type="button" className="text-btn press" onClick={() => remove(p)} aria-label={`Remove ${p.name}`} style={{ fontSize: 13, minHeight: 32, color: "var(--label3)" }}>Remove</button>
                     </div>
                   </div>
+                  <div style={{ padding: "0 16px 14px" }}>{todayBtn(p, true)}</div>
                 </article>
               );
             })}
@@ -142,6 +163,19 @@ export function Peaks() {
           )}
         </>
       )}
+      <Sheet open={opts} title="Peaks" onClose={() => setOpts(false)}>
+        <div style={{ padding: "8px 16px 0" }}>
+          <h3 className="section-label" style={{ margin: "6px 4px 8px" }}>Draw my peaks as</h3>
+          <div className="card" role="radiogroup" aria-label="Draw my peaks as" style={{ margin: 0 }}>
+            {([["range", "Range", "One landscape, a trail to each summit."], ["map", "Trail map", "Contour lines and trails, like a hiking map."], ["ascent", "Ascent", "One mountain per peak; swipe between them."]] as const).map(([v, l, t]) => (
+              <button key={v} type="button" role="radio" aria-checked={view === v} className="row press" onClick={() => setView(v)} style={{ width: "100%", border: 0, background: "none", textAlign: "left" }}>
+                <span style={{ flex: 1 }}><span style={{ display: "block", fontWeight: 600 }}>{l}</span><span className="small muted">{t}</span></span>
+                <span aria-hidden="true" style={{ width: 22, height: 22, borderRadius: 11, border: `2px solid ${view === v ? "var(--accent)" : "var(--sep)"}`, display: "grid", placeItems: "center" }}>{view === v && <span style={{ width: 12, height: 12, borderRadius: 6, background: "var(--accent)" }} />}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      </Sheet>
     </main>
   );
 }

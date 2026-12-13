@@ -2,16 +2,16 @@ import { useMemo, useState } from "react";
 import { update, useData } from "@/domain/store";
 import { useClock } from "@/domain/clock";
 import { daySky } from "@/engines/sky";
-import { actColour, duration, hm, slotStarts, span, SLEEP_K } from "@/domain/model";
+import { actColour, duration, greeting, hm, PART, playLen, playSlots, sleepLen, SLEEP_K, workLen } from "@/domain/model";
 import { Dial } from "@/ui/Dial";
-import { PlayRange, SleepRange } from "@/ui/DayRanges";
+import { DayBudget } from "@/ui/DayBudget";
 import { PlaceSearch } from "@/ui/PlaceSearch";
 import { ThemeCards } from "./Settings";
 import { TOTAL } from "@/domain/timer";
 
 const noop = () => {};
 
-/** Six short steps: welcome, where you live, sleep, play, look, done. */
+/** Six short steps: welcome, your name, where you live, your day, look, done. */
 export function Onboarding() {
   const d = useData();
   const s = d.settings;
@@ -19,10 +19,10 @@ export function Onboarding() {
   const { now, today } = useClock(s.location?.tz);
   const sky = useMemo(() => (s.location ? daySky(today, s.location) : null), [today, s.location]);
   const set = (patch: Partial<typeof s>) => update((x) => ({ ...x, settings: { ...x.settings, ...patch } }));
-  const starts = slotStarts(s);
-  const blocked = step === 1 && !s.location;
-  const finish = () => set({ onboarded: true });
-  const showDial = step >= 1 && step <= 3;
+  const starts = playSlots(s);
+  const blocked = (step === 2 && !s.location) || (step === 1 && !s.name.trim());
+  const finish = () => set({ onboarded: true, name: s.name.trim() });
+  const showDial = step >= 2 && step <= 3;
   return (
     <main className="screen" style={{ paddingBottom: 140 }} aria-label="Set up Calm-e">
       <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "6px 12px 0" }}>
@@ -38,20 +38,29 @@ export function Onboarding() {
       {(step === 0 || showDial) && (
         <div className="plate" style={{ maxWidth: step === 0 ? 300 : 260, margin: "14px auto 0", padding: 8, transition: "max-width .5s" }}>
           <Dial theme={s.theme} sky={step === 0 ? daySky(today, { lat: 47.6062, lon: -122.3321, tz: "America/Los_Angeles" }) : sky} now={now} sleepStart={s.sleepStart} sleepEnd={s.sleepEnd} sleepColour={actColour(s.theme, SLEEP_K)}
-            slots={step === 0 || step === 3 ? starts.map((m, i) => ({ m, name: "Session", colour: actColour(s.theme, i % 5), done: false })) : []}
-            sel={null} focus={[]} timer={{ left: TOTAL, total: TOTAL, running: false, name: "Calm-e", colour: actColour(s.theme, 0) }} onPick={noop} onToggle={noop} onExplain={noop} />
+            slots={step === 0 || step === 3 ? starts.map((m, i) => ({ m, name: "Session", colour: actColour(s.theme, i % 5), state: null })) : []}
+            work={{ from: s.sleepEnd, to: s.playStart, colour: PART[s.theme].work, band: true }} glow={s.glow} moon={null} sunAlt={null}
+            sel={null} focus={[]} timer={{ left: TOTAL, total: TOTAL, running: false, name: "Calm-e", colour: actColour(s.theme, 0) }} onPick={noop} onToggle={noop} />
         </div>
       )}
 
-      <div key={step} className="rise" style={{ padding: "18px 20px 0" }}>
+      <div key={step} className="rise" style={{ padding: "18px 20px 150px" }}>
         {step === 0 && (
           <div style={{ textAlign: "center" }}>
             <h1 style={{ margin: 0, font: "700 40px/1.05 var(--title)", letterSpacing: "-0.02em" }}>Calm-e</h1>
             <p className="muted" style={{ margin: "10px 0 0", fontSize: 19, lineHeight: 1.4 }}>Your day as one dial: the sky above you, your sleep, and time for what you love.</p>
-            <p className="muted" style={{ margin: "14px 0 0", fontSize: 15 }}>Four questions. Everything stays on this device.</p>
+            <p className="muted" style={{ margin: "14px 0 0", fontSize: 15 }}>Four short questions. Everything stays on this device.</p>
           </div>
         )}
         {step === 1 && (
+          <>
+            <h1 style={{ margin: 0, font: "700 28px/1.15 var(--title)" }}>What should I call you?</h1>
+            <p className="muted" style={{ margin: "6px 0 14px", fontSize: 15 }}>Calm-e greets you by name. It stays on this device.</p>
+            <input className="field" autoFocus value={s.name} onChange={(e) => set({ name: e.target.value.slice(0, 40) })} onKeyDown={(e) => { if (e.key === "Enter" && s.name.trim()) setStep(2); }} placeholder="Your first name" aria-label="Your name" autoComplete="given-name" style={{ height: 54, fontSize: 20 }} />
+            {s.name.trim() && <p className="pop" style={{ margin: "14px 4px 0", font: "600 22px var(--title)" }}>{greeting(new Date().getHours(), s.name.trim())}.</p>}
+          </>
+        )}
+        {step === 2 && (
           <>
             <h1 style={{ margin: 0, font: "700 28px/1.15 var(--title)" }}>Where do you live?</h1>
             <p className="muted" style={{ margin: "6px 0 12px", fontSize: 15 }}>Calm-e uses it to paint your sky: when the sun rises and sets, and how long twilight lasts. It never leaves this device.</p>
@@ -64,20 +73,11 @@ export function Onboarding() {
             <PlaceSearch value={s.location} onPick={(location) => set({ location })} />
           </>
         )}
-        {step === 2 && (
-          <>
-            <h1 style={{ margin: 0, font: "700 28px/1.15 var(--title)" }}>When do you sleep?</h1>
-            <p className="muted" style={{ margin: "6px 0 14px", fontSize: 15 }}>One unbroken band on the outer ring. Calm-e won’t plan anything inside it.</p>
-            <div className="card ranges" style={{ margin: 0 }}><SleepRange s={s} theme={s.theme} onChange={set} /></div>
-            <p className="muted" style={{ margin: "10px 4px 0", fontSize: 15 }}>{duration(span(s.sleepStart, s.sleepEnd))} of sleep.</p>
-          </>
-        )}
         {step === 3 && (
           <>
-            <h1 style={{ margin: 0, font: "700 28px/1.15 var(--title)" }}>When is your time to play?</h1>
-            <p className="muted" style={{ margin: "6px 0 14px", fontSize: 15 }}>Clinic, study, guitar, a run. Calm-e cuts this window into 25-minute sessions with a 5-minute break after each. You choose what each one is for.</p>
-            <div className="card ranges" style={{ margin: 0 }}><PlayRange s={s} theme={s.theme} onChange={set} /></div>
-            <p className="muted" style={{ margin: "10px 4px 0", fontSize: 15 }}>{starts.length} sessions of 25 minutes fit before bedtime.</p>
+            <h1 style={{ margin: 0, font: "700 28px/1.15 var(--title)" }}>Your 24 hours</h1>
+            <p className="muted" style={{ margin: "6px 0 14px", fontSize: 15 }}>Sleep, work and play share one day. Give time to one and it comes from the next. Play is cut into 25-minute beads.</p>
+            <div className="card" style={{ margin: 0 }}><DayBudget s={s} theme={s.theme} onChange={(next) => update((x) => ({ ...x, settings: next }))} /></div>
           </>
         )}
         {step === 4 && (
@@ -90,9 +90,9 @@ export function Onboarding() {
         {step === 5 && (
           <div style={{ textAlign: "center", paddingTop: 40 }}>
             <svg className="pop" aria-hidden="true" width="96" height="96" viewBox="0 0 96 96"><circle cx="48" cy="48" r="46" fill="var(--accent)" /><path className="draw" pathLength={1} d="M28 50l13 13 27-29" fill="none" stroke="var(--accent-ink)" strokeWidth="7" strokeLinecap="round" strokeLinejoin="round" /></svg>
-            <h1 style={{ margin: "20px 0 0", font: "700 32px/1.1 var(--title)" }}>You’re set</h1>
+            <h1 style={{ margin: "20px 0 0", font: "700 32px/1.1 var(--title)" }}>You’re set, {s.name.trim()}</h1>
             <div className="card" style={{ margin: "20px 0 0", textAlign: "left" }}>
-              {[["Location", s.location?.name ?? "Not set"], ["Sleep", `${hm(s.sleepStart)}–${hm(s.sleepEnd)}`], ["Play", `${starts.length} sessions`]].map(([k, v]) => <div key={k} className="row"><span style={{ flex: 1 }}>{k}</span><span className="muted" style={{ textAlign: "right" }}>{v}</span></div>)}
+              {[["Name", s.name.trim()], ["Location", s.location?.name ?? "Not set"], ["Sleep", `${hm(s.sleepStart)}–${hm(s.sleepEnd)} · ${duration(sleepLen(s))}`], ["Work", `${hm(s.sleepEnd)}–${hm(s.playStart)} · ${duration(workLen(s))}`], ["Play", `${duration(playLen(s))} · ${starts.length} beads`]].map(([k, v]) => <div key={k} className="row"><span style={{ flex: 1 }}>{k}</span><span className="muted" style={{ textAlign: "right" }}>{v}</span></div>)}
             </div>
             <p className="muted" style={{ fontSize: 15, marginTop: 16 }}>Tip: in Safari, tap Share, then Add to Home Screen, to open Calm-e like an app.</p>
           </div>
@@ -102,9 +102,9 @@ export function Onboarding() {
       <div style={{ position: "fixed", left: 0, right: 0, bottom: 0, padding: "40px 20px calc(env(safe-area-inset-bottom) + 24px)", background: "linear-gradient(to bottom, transparent, var(--edge) 45%)" }}>
         <div style={{ maxWidth: 520, margin: "0 auto" }}>
           <button type="button" className="big-btn press" aria-disabled={blocked} onClick={() => { if (blocked) return; if (step === 5) finish(); else setStep(step + 1); }}>
-            {step === 0 ? "Get started" : blocked ? "Choose a place to continue" : step === 5 ? "Open Today" : "Continue"}
+            {step === 0 ? "Get started" : blocked ? (step === 1 ? "Type your name to continue" : "Choose a place to continue") : step === 5 ? "Open Today" : "Continue"}
           </button>
-          {step === 1 && !s.location && <button type="button" className="text-btn" onClick={() => setStep(2)} style={{ display: "block", margin: "6px auto 0", fontSize: 15 }}>Skip for now</button>}
+          {step === 2 && !s.location && <button type="button" className="text-btn" onClick={() => setStep(3)} style={{ display: "block", margin: "6px auto 0", fontSize: 15 }}>Skip for now</button>}
         </div>
       </div>
     </main>

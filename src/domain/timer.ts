@@ -2,7 +2,7 @@
  * The 25-minute pomodoro. It keeps the moment it will end, not a countdown,
  * so it stays right after a reload, a locked phone or a sleeping laptop.
  */
-import { useEffect, useState } from "react";
+import { createContext, useContext, useEffect, useState } from "react";
 import { getData, update } from "./store";
 import { minuteIn, todayIn, type Pomodoro } from "./model";
 
@@ -73,9 +73,11 @@ export function logFinished(t: TimerState, endsAt: number): Pomodoro {
   return entry;
 }
 
-export function useTimer() {
+/** The one timer for the app; App owns it so a session can finish on any screen. */
+export function useTimerEngine() {
   const [t, setT] = useState<TimerState>(load);
   const [now, setNow] = useState(() => Date.now());
+  const [ended, setEnded] = useState<{ act: string; at: number } | null>(null);
   const set = (next: TimerState) => {
     store(next);
     setT(next);
@@ -91,6 +93,7 @@ export function useTimer() {
     if (t.endsAt != null && now >= t.endsAt) {
       logFinished(t, t.endsAt);
       chime();
+      setEnded({ act: t.act, at: Date.now() });
       set({ ...fresh(t.act, null), finishedAt: Date.now() });
     }
   }, [now, t]);
@@ -109,9 +112,20 @@ export function useTimer() {
     running,
     left,
     finishedAt: t.finishedAt,
+    /** set when a session ends while the app is open, until dismissed */
+    ended,
+    dismiss: () => setEnded(null),
     start: () => { const n = Date.now(); setNow(n); set({ ...t, endsAt: n + t.left, finishedAt: null }); },
     pause: () => set({ ...t, endsAt: null, left }),
     reset: () => set(fresh(t.act, t.slot)),
     choose: (act: string, slot: number | null) => { if (!running) set({ ...t, act, slot, left: t.left === TOTAL ? TOTAL : t.left }); },
   };
+}
+
+export type Timer = ReturnType<typeof useTimerEngine>;
+export const TimerContext = createContext<Timer | null>(null);
+export function useTimer(): Timer {
+  const t = useContext(TimerContext);
+  if (!t) throw new Error("useTimer needs the app's TimerContext");
+  return t;
 }

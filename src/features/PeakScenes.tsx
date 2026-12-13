@@ -8,7 +8,11 @@ import { useId } from "react";
 import { MONTHS, type ThemeId } from "@/domain/model";
 import type { DateKey } from "@/engines/types";
 
-export interface Goal { id: string; name: string; date: DateKey; set: DateKey; left: number; done: number; total: number; f: number; i: number }
+export interface Goal { id: string; name: string; date: DateKey; set: DateKey; left: number; done: number; total: number; worked: number; i: number;
+  /** how far you have climbed: days worked ÷ days to the peak */
+  f: number;
+  /** how far the calendar has gone */
+  t: number }
 type Pt = { x: number; y: number };
 
 const r2 = (v: number) => Math.round(v * 10) / 10;
@@ -79,7 +83,7 @@ const SKY = {
   glass: { sky1: "#0e2c3a", sky2: "#2f4c6b", sky3: "#c98f8a", sun: "#ffc4a8", sunCore: "#ffe6d6", far: "#3d5872", hill: "#163a33", hill2: "#0f2b26", tree: "#0a201c", tent: "#e0901f", ink: "#e9f0ee", m: [["#2f5a5a", "#22454a"], ["#4b6b88", "#3a5672"], ["#6f86a3", "#5a7090"]] },
 };
 const daysText = (g: Goal) => (g.left > 0 ? `${g.left} ${g.left === 1 ? "day" : "days"}` : g.left === 0 ? "Today" : "Reached");
-const sceneLabel = (gs: Goal[]) => `${gs.length} ${gs.length === 1 ? "trail" : "trails"} from today: ${gs.map((g) => `${g.name}, ${g.left >= 0 ? `day ${g.done} of ${g.total}` : "reached"}`).join("; ")}.`;
+const sceneLabel = (gs: Goal[]) => `${gs.length} ${gs.length === 1 ? "trail" : "trails"} from today: ${gs.map((g) => `${g.name}, ${g.worked} of ${g.total} days worked`).join("; ")}.`;
 
 interface SceneProps { goals: Goal[]; theme: ThemeId; sel: string | null; onPick: (id: string) => void }
 
@@ -137,6 +141,7 @@ export function RangeScene({ goals, theme, sel, onPick }: SceneProps) {
             <path className="flag2" d={`M${top.x} ${r2(top.y - 24)} L${r2(top.x + 16)} ${r2(top.y - 19)} L${top.x} ${r2(top.y - 13)} Z`} fill={C[g.i]} />
             <rect x={r2(top.x - pw / 2)} y={r2(top.y - 50)} width={pw} height="20" rx="10" fill="rgba(255,255,255,0.9)" />
             <text x={top.x} y={r2(top.y - 36)} textAnchor="middle" className="scene-pill" fill={T[g.i]}>{daysText(g)}</text>
+            <Ghost pts={pts} t={g.t} c={C[g.i]} />
             <circle className="halo" cx={w.p.x} cy={w.p.y} r="8" fill={C[g.i]} />
             <circle className="climber" cx={w.p.x} cy={w.p.y} r="6.5" fill={C[g.i]} stroke="#fff" strokeWidth="2.5" style={{ animationDelay: `${1.4 + g.i * 0.15}s` }} />
           </g>
@@ -195,6 +200,7 @@ export function MapScene({ goals, theme, sel, onPick }: SceneProps) {
             <path d={`M${s.x} ${s.y - 8} L${s.x + 7} ${s.y + 4} L${s.x - 7} ${s.y + 4} Z`} fill={MP.ink} />
             <text x={lx} y={s.y - 30} textAnchor="middle" className="scene-map-name" fill={MP.ink}>{g.name}</text>
             <text x={lx} y={s.y - 16} textAnchor="middle" className="scene-pill" letterSpacing="0.6" fill={theme === "glass" ? C[g.i] : T[g.i]}>{g.left >= 0 ? `${daysText(g).toUpperCase()} · ${shortDate(g.date).toUpperCase()}` : "REACHED"}</text>
+            <Ghost pts={pts} t={g.t} c={C[g.i]} />
             <circle className="halo" cx={w.p.x} cy={w.p.y} r="8" fill={C[g.i]} />
             <circle className="climber" cx={w.p.x} cy={w.p.y} r="6" fill={MP.paper} stroke={C[g.i]} strokeWidth="3" style={{ animationDelay: `${1.5 + g.i * 0.15}s` }} />
           </g>
@@ -233,7 +239,7 @@ export function AscentScene({ g, theme, slot }: { g: Goal; theme: ThemeId; slot:
   const stars = Array.from({ length: sk.stars }, () => ({ x: r2(r() * 330), y: r2(r() * 120), r: r2(0.6 + r() * 0.9), o: r2(0.5 + r() * 0.5), d: `${r2(r() * 3)}s` }));
   const youRight = w.p.x < 230;
   return (
-    <svg className="scene" role="img" aria-label={`${g.name}: a trail up a mountain, ${g.left >= 0 ? `day ${g.done} of ${g.total}` : "reached"}`} viewBox="0 0 330 372">
+    <svg className="scene" role="img" aria-label={`${g.name}: a trail up a mountain, ${g.worked} of ${g.total} days worked`} viewBox="0 0 330 372">
       <defs>
         <linearGradient id={`${id}s`} x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor={sk.s1} /><stop offset="0.6" stopColor={sk.s2} /><stop offset="1" stopColor={sk.s3} /></linearGradient>
         <radialGradient id={`${id}g`}><stop offset="0" stopColor={sk.sun} stopOpacity="0.9" /><stop offset="1" stopColor={sk.sun} stopOpacity="0" /></radialGradient>
@@ -262,10 +268,17 @@ export function AscentScene({ g, theme, slot }: { g: Goal; theme: ThemeId; slot:
       })}
       <line x1={top.x} y1={top.y} x2={top.x} y2={top.y - 26} stroke="#fff" strokeWidth="1.6" />
       <path className="flag2" d={`M${top.x} ${r2(top.y - 26)} L${r2(top.x + 18)} ${r2(top.y - 20)} L${top.x} ${r2(top.y - 14)} Z`} fill={c} />
+      <Ghost pts={pts} t={g.t} c="#fff" />
       <circle className="halo" cx={w.p.x} cy={w.p.y} r="9" fill={c} />
       <circle className="climber" cx={w.p.x} cy={w.p.y} r="7" fill={c} stroke="#fff" strokeWidth="2.5" style={{ animationDelay: "1.6s" }} />
       <rect x={r2(youRight ? w.p.x + 12 : w.p.x - 70)} y={r2(w.p.y - 10)} width="58" height="20" rx="10" fill="#fff" />
       <text x={r2(youRight ? w.p.x + 41 : w.p.x - 41)} y={r2(w.p.y + 4)} textAnchor="middle" className="scene-pill" fill="#142d24">You</text>
     </svg>
   );
+}
+
+/** Where the calendar is on the trail: a hollow dot to stay ahead of. */
+function Ghost({ pts, t, c }: { pts: Pt[]; t: number; c: string }) {
+  const p = cut(pts, t).p;
+  return <circle cx={p.x} cy={p.y} r="5" fill="none" stroke={c} strokeWidth="2" strokeDasharray="2.5 2" opacity="0.9" />;
 }

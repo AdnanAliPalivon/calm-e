@@ -71,3 +71,15 @@ export function sunDay(date: DateKey, p: Place): SunDay {
     dayLengthMinutes: Math.round(dayLength), polar,
   };
 }
+
+/** The moon now: phase angle (0 new, 90 first quarter, 180 full, 270 last quarter) and the lit fraction. */
+export function moonNow(at: Date): { phase: number; lit: number } {
+  return { phase: A.MoonPhase(at), lit: A.Illumination(A.Body.Moon, at).phase_fraction };
+}
+
+/** The sun's altitude above the horizon now, in degrees. */
+export function sunAltitude(at: Date, p: Place): number {
+  const o = obs(p);
+  const eq = A.Equator(A.Body.Sun, at, o, true, true);
+  return A.Horizon(at, o, eq.ra, eq.dec, "normal").altitude;
+}

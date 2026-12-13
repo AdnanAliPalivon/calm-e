@@ -36,7 +36,16 @@ export interface Pomodoro {
 }
 
 export interface Todo { id: string; text: string; done: boolean }
-export interface Peak { id: string; name: string; date: DateKey; set: DateKey }
+export interface Peak {
+  id: string;
+  name: string;
+  date: DateKey;
+  set: DateKey;
+  /** days you said you worked toward it */
+  days: DateKey[];
+  /** an activity whose finished beads count as a day of work toward it */
+  act: string | null;
+}
 export interface Entry {
   id: string;
   date: DateKey;
@@ -50,6 +59,8 @@ export interface Entry {
 }
 
 export interface Settings {
+  /** what Calm-e calls you */
+  name: string;
   location: Location | null;
   sleepStart: number;
   sleepEnd: number;
@@ -59,6 +70,12 @@ export interface Settings {
   onboarded: boolean;
   /** how Peaks draws your goals */
   peakView: PeakView;
+  /** beads in work hours too, not only in play */
+  workBeads: boolean;
+  /** sunrise, sunset, sun and moon breathe with light */
+  glow: boolean;
+  /** draw the moon's real phase at night */
+  moonPhase: boolean;
 }
 
 export type PeakView = "range" | "map" | "ascent";
@@ -73,6 +90,8 @@ export interface Data {
   /** the plan as it stood on each day, so history can show what was planned */
   planLog: Record<string, Record<string, string>>;
   log: Pomodoro[];
+  /** beads you marked as missed, by day */
+  missed: Record<string, number[]>;
   todos: Todo[];
   peaks: Peak[];
   entries: Entry[];
@@ -91,11 +110,12 @@ export const FOCUS: Activity = { id: "focus", name: "Focus", k: -1 };
 export function defaults(): Data {
   return {
     v: 1,
-    settings: { location: null, sleepStart: 1350, sleepEnd: 360, playStart: 420, playEnd: 1350, theme: "citrine", onboarded: false, peakView: "range" },
+    settings: { name: "", location: null, sleepStart: 1350, sleepEnd: 360, playStart: 1050, playEnd: 1350, theme: "citrine", onboarded: false, peakView: "range", workBeads: false, glow: true, moonPhase: true },
     acts: DEFAULT_ACTS,
     plan: {},
     planLog: {},
     log: [],
+    missed: {},
     todos: [],
     peaks: [],
     entries: [],
@@ -110,6 +130,12 @@ export const DEEP: Record<ThemeId, string[]> = {
 };
 const EXTRA = ["#3a9d5d", "#2f8fb5", "#d2536f", "#3aa6a0"];
 export const SLEEP_K = 5;
+/** Colours for the three parts of the day. */
+export const PART: Record<ThemeId, { sleep: string; work: string; play: string }> = {
+  forest: { sleep: DEEP.forest[5], work: "#8fa39a", play: DEEP.forest[0] },
+  citrine: { sleep: DEEP.citrine[5], work: "#b5a283", play: DEEP.citrine[0] },
+  glass: { sleep: DEEP.glass[5], work: "#8fb0aa", play: DEEP.glass[0] },
+};
 
 export function actColour(theme: ThemeId, k: number): string {
   if (k < 0) return theme === "citrine" ? "#7a5200" : theme === "glass" ? "#0c2622" : "#1f4a3e";
@@ -121,26 +147,52 @@ export const hm = (m: number) => {
   const x = ((Math.round(m) % 1440) + 1440) % 1440;
   return `${String(Math.floor(x / 60)).padStart(2, "0")}:${String(x % 60).padStart(2, "0")}`;
 };
-export const duration = (m: number) => `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ""}`;
+export const duration = (m: number) => (m < 60 ? `${m} min` : `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ""}`);
 
 /** Is minute `m` inside sleep (which may cross midnight)? */
 export function asleep(s: Settings, m: number) {
   return span(s.sleepStart, m) < span(s.sleepStart, s.sleepEnd);
 }
 
-/**
- * The 25-minute sessions of the play window, every 30 minutes, stopping at
- * bedtime or midnight, whichever comes first.
- */
-export function slotStarts(s: Settings): number[] {
-  const stop = Math.min(s.playEnd, s.sleepStart > s.playStart ? s.sleepStart : 1440);
+/** 25-minute sessions every 30 minutes from `a`, for as long as they fit before `b` (may cross midnight). */
+export function windowSlots(a: number, b: number): number[] {
   const out: number[] = [];
-  for (let m = s.playStart; m + 25 <= stop; m += 30) if (!asleep(s, m) && !asleep(s, m + 24)) out.push(m);
+  for (let off = 0; off + 25 <= span(a, b); off += 30) out.push((a + off) % 1440);
   return out;
 }
 
+/** The day is three parts that always make 24 hours: sleep (bed → wake), work (wake → play), play (→ bed). */
+export const sleepLen = (s: Settings) => span(s.sleepStart, s.sleepEnd);
+export const workLen = (s: Settings) => span(s.sleepEnd, s.playStart);
+export const playLen = (s: Settings) => span(s.playStart, s.sleepStart);
+export const MIN_SLEEP = 180, MIN_PLAY = 30;
+
+const clampArc = (lo: number, len: number, x: number) => {
+  const off = span(lo, x);
+  if (off <= len) return x;
+  return off - len < 1440 - off ? (lo + len) % 1440 : lo;
+};
+
+/** Move one of the three boundaries of the day; the parts next to it give or take the time. */
+export function moveBoundary(s: Settings, which: "bed" | "wake" | "play", clock: number): Settings {
+  const c = ((Math.round(clock / 15) * 15) % 1440 + 1440) % 1440;
+  const n = { ...s };
+  if (which === "bed") n.sleepStart = clampArc((s.playStart + MIN_PLAY) % 1440, span(s.playStart, s.sleepEnd) - MIN_PLAY - MIN_SLEEP, c);
+  if (which === "wake") n.sleepEnd = clampArc((s.sleepStart + MIN_SLEEP) % 1440, span(s.sleepStart, s.playStart) - MIN_SLEEP, c);
+  if (which === "play") n.playStart = clampArc(s.sleepEnd, span(s.sleepEnd, s.sleepStart) - MIN_PLAY, c);
+  n.playEnd = n.sleepStart;
+  return n;
+}
+
+export const playSlots = (s: Settings) => windowSlots(s.playStart, s.sleepStart);
+export const workSlots = (s: Settings) => (s.workBeads ? windowSlots(s.sleepEnd, s.playStart) : []);
+/** Every bead on the ring: play, and work too when it is turned on. */
+export function slotStarts(s: Settings): number[] {
+  return [...workSlots(s), ...playSlots(s)];
+}
+
 export function slotAt(s: Settings, m: number): number | null {
-  return slotStarts(s).find((x) => m >= x && m < x + 30) ?? null;
+  return slotStarts(s).find((x) => span(x, m) < 30) ?? null;
 }
 
 export const todayIn = (tz: string, d = new Date()) => keyIn(tz, d);
@@ -176,6 +228,7 @@ export function sanitize(raw: unknown): Data {
   const s = r.settings ?? {};
   const loc = s.location;
   d.settings = {
+    name: str(s.name, 40).trim(),
     location: loc && typeof loc.lat === "number" && typeof loc.lon === "number" && typeof loc.tz === "string" && Math.abs(loc.lat) <= 90 && Math.abs(loc.lon) <= 180
       ? { name: str(loc.name, 120) || "My location", lat: loc.lat, lon: loc.lon, tz: loc.tz } : null,
     sleepStart: num(s.sleepStart, 0, 1439, d.settings.sleepStart),
@@ -185,8 +238,16 @@ export function sanitize(raw: unknown): Data {
     theme: THEMES.some((t) => t.id === s.theme) ? s.theme : "citrine",
     onboarded: s.onboarded === true,
     peakView: PEAK_VIEWS.includes(s.peakView) ? s.peakView : "range",
+    workBeads: s.workBeads === true,
+    glow: s.glow !== false,
+    moonPhase: s.moonPhase !== false,
   };
-  if (d.settings.playEnd <= d.settings.playStart) d.settings.playEnd = Math.min(1440, d.settings.playStart + 30);
+  { // keep the three parts of the day in order and adding up to 24 hours
+    const st = d.settings;
+    if (span(st.sleepStart, st.sleepEnd) < MIN_SLEEP) st.sleepEnd = (st.sleepStart + MIN_SLEEP) % 1440;
+    if (span(st.sleepEnd, st.playStart) > span(st.sleepEnd, st.sleepStart) - MIN_PLAY) st.playStart = (st.sleepStart - MIN_PLAY + 1440) % 1440;
+    st.playEnd = st.sleepStart;
+  }
   if (Array.isArray(r.acts)) {
     const acts = r.acts.filter((a: any) => a && typeof a.id === "string" && a.id !== "focus" && typeof a.name === "string").map((a: any) => ({ id: a.id, name: str(a.name, 40), k: num(a.k, 0, 999, 6) }));
     if (acts.length) d.acts = acts;
@@ -200,8 +261,9 @@ export function sanitize(raw: unknown): Data {
     d.planLog[day] = clean;
   }
   if (Array.isArray(r.log)) d.log = r.log.filter((p: any) => p && isDateKey(p.date) && typeof p.act === "string").map((p: any) => ({ date: p.date, at: num(p.at, 0, 1439, 0), act: p.act, slot: typeof p.slot === "number" ? p.slot : null }));
+  if (r.missed && typeof r.missed === "object") for (const [day, list] of Object.entries(r.missed)) if (isDateKey(day) && Array.isArray(list)) d.missed[day] = list.filter((x) => typeof x === "number" && x >= 0 && x < 1440);
   if (Array.isArray(r.todos)) d.todos = r.todos.filter((t: any) => t && typeof t.text === "string").map((t: any) => ({ id: str(t.id, 40) || uid(), text: str(t.text, 300), done: t.done === true }));
-  if (Array.isArray(r.peaks)) d.peaks = r.peaks.filter((p: any) => p && typeof p.name === "string" && isDateKey(p.date)).map((p: any) => ({ id: str(p.id, 40) || uid(), name: str(p.name, 60), date: p.date, set: isDateKey(p.set) ? p.set : p.date }));
+  if (Array.isArray(r.peaks)) d.peaks = r.peaks.filter((p: any) => p && typeof p.name === "string" && isDateKey(p.date)).map((p: any) => ({ id: str(p.id, 40) || uid(), name: str(p.name, 60), date: p.date, set: isDateKey(p.set) ? p.set : p.date, days: Array.isArray(p.days) ? p.days.filter(isDateKey) : [], act: typeof p.act === "string" && ids.has(p.act) ? p.act : null }));
   if (Array.isArray(r.entries)) d.entries = r.entries.filter((e: any) => e && isDateKey(e.date) && typeof e.text === "string").map((e: any) => ({ id: str(e.id, 40) || uid(), date: e.date, at: num(e.at, 0, 1e15, 0), kind: e.kind === "note" ? "note" : "journal", mood: num(e.mood, 0, 5, 0), energy: num(e.energy, 0, 5, 0), type: str(e.type, 30), text: str(e.text, 20000) }));
   return d;
 }
@@ -212,16 +274,37 @@ export function planFor(d: Pick<Data, "plan" | "planLog">, day: DateKey, today: 
   return day >= today ? d.plan : {};
 }
 
-/** Planned beads and which of them were done, for one day. */
-export function beadsOn(d: Pick<Data, "plan" | "planLog" | "log" | "settings">, day: DateKey, today: DateKey) {
+export type BeadState = "done" | "missed" | null;
+
+/** Planned beads for one day, each done, missed or not yet marked. */
+export function beadsOn(d: Pick<Data, "plan" | "planLog" | "log" | "missed" | "settings">, day: DateKey, today: DateKey) {
   const plan = planFor(d, day, today);
   const done = new Set(d.log.filter((p) => p.date === day && p.slot != null).map((p) => p.slot));
-  return Object.entries(plan).map(([m, act]) => ({ m: Number(m), act, done: done.has(Number(m)) })).sort((a, b) => a.m - b.m);
+  const missed = new Set(d.missed[day] ?? []);
+  return Object.entries(plan).map(([m, act]) => {
+    const n = Number(m);
+    return { m: n, act, state: (done.has(n) ? "done" : missed.has(n) ? "missed" : null) as BeadState };
+  }).sort((a, b) => span(d.settings.sleepEnd, a.m) - span(d.settings.sleepEnd, b.m));
 }
 
-/** Mark a planned bead done (or not) by hand, without running the timer. */
-export function setBeadDone(d: Data, day: DateKey, m: number, act: string, done: boolean): Data {
+/** Mark a planned bead done, missed, or clear it, without running the timer. */
+export function setBead(d: Data, day: DateKey, m: number, act: string, state: BeadState): Data {
   const log = d.log.filter((p) => !(p.date === day && p.slot === m));
-  if (done) log.push({ date: day, at: m, act, slot: m });
-  return { ...d, log };
+  if (state === "done") log.push({ date: day, at: m, act, slot: m });
+  const list = (d.missed[day] ?? []).filter((x) => x !== m);
+  if (state === "missed") list.push(m);
+  return { ...d, log, missed: { ...d.missed, [day]: list } };
+}
+
+/** Days you worked toward a peak: the ones you ticked, and any day a bead of its activity got done. */
+export function workedDays(d: Pick<Data, "log">, p: Peak): Set<string> {
+  const out = new Set<string>(p.days);
+  if (p.act) for (const x of d.log) if (x.act === p.act && x.date >= p.set) out.add(x.date);
+  return out;
+}
+
+/** Greeting by the hour. */
+export function greeting(hour: number, name: string) {
+  const g = hour < 5 ? "Good night" : hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Good evening";
+  return name ? `${g}, ${name}` : g;
 }
