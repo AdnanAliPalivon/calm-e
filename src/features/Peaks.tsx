@@ -1,47 +1,15 @@
 import { useState } from "react";
 import { update, useData } from "@/domain/store";
 import { useClock } from "@/domain/clock";
-import { addDays, dayNumber, isDateKey, niceDate, uid, type Peak } from "@/domain/model";
+import { addDays, dayNumber, isDateKey, niceDate, uid, type Peak, type PeakView } from "@/domain/model";
+import { AscentScene, GOAL_COLOURS, MapScene, RangeScene, type Goal } from "./PeakScenes";
 import type { DateKey } from "@/engines/types";
-
-const HUES = [
-  ["#ffd3a5", "#fd8f7f", "#c9739a", "#8a5a8f", "#4b3a6b"],
-  ["#a8d8ff", "#e9f3ff", "#7d9cc4", "#4c6c96", "#22385a"],
-  ["#ffe7b3", "#bfe3d6", "#8fbfa6", "#4f8a72", "#24533f"],
-  ["#e0c3fc", "#8ec5fc", "#8a7fc0", "#5a4f93", "#2f2a5c"],
-];
-
-function ridge(seed: number, base: number, amp: number, peakX: number, peakY: number) {
-  let s = seed;
-  const r = () => (s = (s * 9301 + 49297) % 233280) / 233280;
-  let d = `M0 148 L0 ${base}`;
-  for (let x = 0; x <= 358; x += 22) {
-    const toPeak = Math.max(0, 1 - Math.abs(x - peakX) / 120);
-    d += ` L${x} ${(base - amp * r() - (base - peakY) * toPeak * toPeak).toFixed(1)}`;
-  }
-  return `${d} L358 148 Z`;
-}
-
-function Art({ p, i }: { p: Peak; i: number }) {
-  const seed = [...p.name].reduce((a, c) => a + c.charCodeAt(0), 7) % 233280;
-  const h = HUES[i % HUES.length];
-  const peakX = 130 + (seed % 140), peakY = 26 + (seed % 18), fy = peakY - 2, d = (n: number) => `${0.06 + i * 0.06 + n * 0.08}s`;
-  return (
-    <svg role="img" aria-label={`${p.name}: a mountain with a flag on the summit`} viewBox="0 0 358 148">
-      <defs><linearGradient id={`sky${p.id}`} x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor={h[0]} /><stop offset="1" stopColor={h[1]} /></linearGradient></defs>
-      <rect width="358" height="148" fill={`url(#sky${p.id})`} />
-      <circle className="pop" cx={peakX > 200 ? 70 : 290} cy="46" r="16" fill="#fff8e6" opacity="0.9" style={{ animationDelay: d(0) }} />
-      <path className="ridge" d={ridge(seed + 1, 96, 26, (peakX + 160) % 358, 64)} fill={h[2]} style={{ animationDelay: d(1) }} />
-      <path className="ridge" d={ridge(seed + 3, 104, 16, peakX, peakY)} fill={h[3]} style={{ animationDelay: d(2) }} />
-      <path className="ridge" d={`M${peakX - 22} ${peakY + 20} L${peakX} ${peakY} L${peakX + 22} ${peakY + 20} L${peakX + 12} ${peakY + 16} L${peakX + 4} ${peakY + 24} L${peakX - 6} ${peakY + 16} Z`} fill="#fff" opacity="0.92" style={{ animationDelay: d(2) }} />
-      <path className="ridge" d={ridge(seed + 5, 132, 12, -200, 132)} fill={h[4]} style={{ animationDelay: d(3) }} />
-      <path className="flag" d={`M${peakX} ${fy} V${fy - 20} L${peakX + 14} ${fy - 15} L${peakX} ${fy - 10}`} fill="#fff" stroke="#fff" strokeWidth="1.4" strokeLinejoin="round" style={{ animationDelay: d(5) }} />
-    </svg>
-  );
-}
 
 export function Peaks() {
   const { peaks, settings } = useData();
+  const theme = settings.theme, view = settings.peakView;
+  const [sel, setSel] = useState<string | null>(null);
+  const setView = (v: PeakView) => update((d) => ({ ...d, settings: { ...d.settings, peakView: v } }));
   const { today } = useClock(settings.location?.tz);
   const [adding, setAdding] = useState(false);
   const [name, setName] = useState("");
@@ -51,6 +19,28 @@ export function Peaks() {
   const sorted = [...peaks].sort((a, b) => a.date.localeCompare(b.date));
   const upcoming = sorted.filter((p) => p.date >= today);
   const next = upcoming[0];
+  const [page, setPage] = useState(0);
+  const goalOf = (p: Peak, i = 0): Goal => {
+    const total = Math.max(1, dayNumber(p.date) - dayNumber(p.set)), left = dayNumber(p.date) - dayNumber(today);
+    const done = Math.max(0, Math.min(total, total - left));
+    return { ...p, i, total, left, done, f: Math.max(0.02, Math.min(1, done / total)) };
+  };
+  // The picture holds three trails: the next three peaks, topped up with the latest reached ones.
+  const inScene = [...upcoming, ...sorted.filter((p) => p.date < today).reverse()].slice(0, 3).map((p, i) => goalOf(p, i));
+  const colourOf = (p: Peak) => { const g = inScene.find((x) => x.id === p.id); return g ? GOAL_COLOURS[theme][g.i] : "var(--label3)"; };
+  const pick = (id: string) => setSel(sel === id ? null : id);
+  const remove = (p: Peak) => { update((d) => ({ ...d, peaks: d.peaks.filter((x) => x.id !== p.id) })); if (sel === p.id) setSel(null); };
+  const nameOf = (p: Peak, big?: boolean) => editing === p.id ? (
+    <input className="field" autoFocus defaultValue={p.name} aria-label="Peak name" maxLength={60}
+      onBlur={(e) => { const v = e.target.value.trim(); if (v) update((d) => ({ ...d, peaks: d.peaks.map((x) => (x.id === p.id ? { ...x, name: v } : x)) })); setEditing(null); }}
+      onKeyDown={(e) => { if (e.key === "Enter" || e.key === "Escape") (e.target as HTMLInputElement).blur(); }}
+      style={{ font: `700 ${big ? 20 : 17}px var(--title)` }} />
+  ) : (
+    <button type="button" onClick={() => setEditing(p.id)} aria-label={`${p.name}. Rename`} style={{ display: "flex", alignItems: "center", gap: 6, minHeight: big ? 36 : 28, padding: 0, border: 0, background: "none", textAlign: "left", font: `${big ? 700 : 600} ${big ? 22 : 18}px/1.15 var(--title)`, letterSpacing: "-0.01em", maxWidth: "100%" }}>
+      <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{p.name}</span>
+      <svg aria-hidden="true" width="13" height="13" viewBox="0 0 14 14" fill="none" stroke="var(--label3)" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" style={{ flex: "none" }}><path d="M9.5 2.5l2 2L5 11H3V9z" /></svg>
+    </button>
+  );
   const add = () => {
     const n = name.trim().slice(0, 60);
     if (!n) { setErr("Give your peak a name."); return; }
@@ -86,40 +76,81 @@ export function Peaks() {
           <button type="button" className="pill primary press" onClick={() => setAdding(true)}>Add a peak</button>
         </div>
       )}
-      <div className="peaks-grid">
-        {sorted.map((p, i) => {
-          const left = dayNumber(p.date) - dayNumber(today);
-          const spanDays = Math.max(1, dayNumber(p.date) - dayNumber(p.set));
-          const pct = Math.max(3, Math.min(100, Math.round(((spanDays - Math.max(0, left)) / spanDays) * 100)));
-          return (
-            <article key={p.id} className="peak rise" style={{ animationDelay: `${0.06 + i * 0.06}s` }}>
-              <Art p={p} i={i} />
-              <div style={{ padding: "12px 16px 14px", display: "flex", alignItems: "flex-end", gap: 12 }}>
-                <div style={{ flex: 1, minWidth: 0 }}>
-                  {editing === p.id ? (
-                    <input className="field" autoFocus defaultValue={p.name} aria-label="Peak name" maxLength={60}
-                      onBlur={(e) => { const v = e.target.value.trim(); if (v) update((d) => ({ ...d, peaks: d.peaks.map((x) => (x.id === p.id ? { ...x, name: v } : x)) })); setEditing(null); }}
-                      onKeyDown={(e) => { if (e.key === "Enter" || e.key === "Escape") (e.target as HTMLInputElement).blur(); }}
-                      style={{ font: "700 20px var(--title)" }} />
-                  ) : (
-                    <button type="button" onClick={() => setEditing(p.id)} aria-label={`${p.name}. Rename`} style={{ display: "flex", alignItems: "center", gap: 6, minHeight: 36, padding: 0, border: 0, background: "none", textAlign: "left", font: "700 22px/1.15 var(--title)", letterSpacing: "-0.01em" }}>
-                      {p.name}
-                      <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="var(--label3)" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="M9.5 2.5l2 2L5 11H3V9z" /></svg>
+      {peaks.length > 0 && (
+        <div style={{ padding: "6px 16px 12px" }}>
+          <div className="seg" role="group" aria-label="How to draw your peaks">
+            {([["range", "Range"], ["map", "Trail map"], ["ascent", "Ascent"]] as const).map(([v, l]) => <button key={v} type="button" aria-pressed={view === v} onClick={() => setView(v)}>{l}</button>)}
+          </div>
+        </div>
+      )}
+      {peaks.length > 0 && view !== "ascent" && (
+        <div className="peaks-split">
+          <section className="scene-card rise" aria-label="Your trails">
+            {view === "range" ? <RangeScene goals={inScene} theme={theme} sel={sel} onPick={pick} /> : <MapScene goals={inScene} theme={theme} sel={sel} onPick={pick} />}
+          </section>
+          <div>
+            <div className="card rise" role="list" style={{ animationDelay: ".08s" }}>
+              {sorted.map((p) => {
+                const g = goalOf(p), c = colourOf(p);
+                return (
+                  <div key={p.id} role="listitem" className="row" style={{ background: sel === p.id ? "var(--fill)" : undefined, transition: "background-color .3s", alignItems: "center" }}>
+                    <button type="button" onClick={() => pick(p.id)} aria-pressed={sel === p.id} aria-label={`${p.name}: show its trail`} style={{ flex: "none", width: 36, height: 36, padding: 0, border: 0, background: "none" }}>
+                      <svg aria-hidden="true" width="34" height="34" viewBox="0 0 34 34"><circle cx="17" cy="17" r="16" fill={c} opacity="0.16" /><path d="M7 25 L15 11 L19 17 L22 13 L28 25 Z" fill={c} /></svg>
                     </button>
-                  )}
-                  <div className="muted" style={{ fontSize: 15 }}>{niceDate(p.date)}</div>
-                  <div className="bar-track"><div className="bar-fill" style={{ width: `${pct}%`, background: HUES[i % HUES.length][3] }} /></div>
-                </div>
-                <div style={{ textAlign: "right" }}>
-                  <div style={{ font: "700 40px/1 var(--title)", letterSpacing: "-0.03em", fontVariantNumeric: "tabular-nums" }}>{Math.abs(left)}</div>
-                  <div className="small muted" style={{ fontWeight: 600 }}>{left === 0 ? "today" : left === 1 ? "day to go" : left > 0 ? "days to go" : "days ago"}</div>
-                  <button type="button" className="text-btn press" onClick={() => update((d) => ({ ...d, peaks: d.peaks.filter((x) => x.id !== p.id) }))} aria-label={`Remove ${p.name}`} style={{ fontSize: 13, minHeight: 32, color: "var(--label3)" }}>Remove</button>
-                </div>
-              </div>
-            </article>
-          );
-        })}
-      </div>
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      {nameOf(p)}
+                      <div className="small muted">{niceDate(p.date)} · {g.left >= 0 ? `day ${g.done} of ${g.total}` : "reached"}</div>
+                      <div className="bar-track" style={{ marginTop: 6 }}><div className="bar-fill" style={{ width: `${Math.max(3, Math.round(g.f * 100))}%`, background: c }} /></div>
+                    </div>
+                    <Count g={g} />
+                    <button type="button" className="press" onClick={() => remove(p)} aria-label={`Remove ${p.name}`} style={{ width: 32, height: 32, borderRadius: 16, border: 0, background: "var(--fill)", color: "var(--label2)", fontSize: 17, flex: "none" }}>×</button>
+                  </div>
+                );
+              })}
+            </div>
+            <p className="note">{sorted.length > 3 ? "The picture shows your next three peaks. " : ""}Each trail starts on the day you named the peak, and the marker climbs as the days pass. Tents mark each quarter of the way. Tap a trail or a peak to follow it.</p>
+          </div>
+        </div>
+      )}
+      {peaks.length > 0 && view === "ascent" && (
+        <>
+          <div className="carousel" aria-label="Your peaks" onScroll={(e) => setPage(Math.round(e.currentTarget.scrollLeft / (((e.currentTarget.firstElementChild as HTMLElement | null)?.clientWidth ?? 340) + 14)))}>
+            {sorted.map((p, i) => {
+              const g = goalOf(p);
+              return (
+                <article key={p.id} className="peak rise" style={{ animationDelay: `${0.05 + i * 0.06}s` }}>
+                  <AscentScene g={g} theme={theme} slot={i} />
+                  <div style={{ padding: "12px 16px 10px", display: "flex", alignItems: "flex-end", gap: 12 }}>
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      {nameOf(p, true)}
+                      <div className="muted" style={{ fontSize: 15 }}>{niceDate(p.date)}</div>
+                      <div className="small muted" style={{ marginTop: 2 }}>{g.left >= 0 ? `Day ${g.done} of ${g.total} on the trail` : "Reached"}</div>
+                    </div>
+                    <div style={{ textAlign: "right" }}>
+                      <Count g={g} big />
+                      <button type="button" className="text-btn press" onClick={() => remove(p)} aria-label={`Remove ${p.name}`} style={{ fontSize: 13, minHeight: 32, color: "var(--label3)" }}>Remove</button>
+                    </div>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+          {sorted.length > 1 && (
+            <div aria-hidden="true" style={{ display: "flex", justifyContent: "center", gap: 6, marginTop: 6 }}>
+              {sorted.map((p, k) => <span key={p.id} style={{ height: 8, width: k === page ? 22 : 8, borderRadius: 4, background: k === page ? "var(--accent)" : "var(--sep)", transition: "width .3s, background-color .3s" }} />)}
+            </div>
+          )}
+        </>
+      )}
     </main>
+  );
+}
+
+function Count({ g, big }: { g: Goal; big?: boolean }) {
+  return (
+    <div style={{ textAlign: "right", flex: "none" }}>
+      <div style={{ font: `700 ${big ? 40 : 28}px/1 var(--title)`, letterSpacing: "-0.03em", fontVariantNumeric: "tabular-nums" }}>{Math.abs(g.left)}</div>
+      <div className="small muted" style={{ fontWeight: 600, fontSize: big ? 13 : 11 }}>{g.left === 0 ? "today" : g.left === 1 ? "day to go" : g.left > 0 ? "days to go" : "days ago"}</div>
+    </div>
   );
 }

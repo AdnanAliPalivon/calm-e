@@ -57,7 +57,12 @@ export interface Settings {
   playEnd: number;
   theme: ThemeId;
   onboarded: boolean;
+  /** how Peaks draws your goals */
+  peakView: PeakView;
 }
+
+export type PeakView = "range" | "map" | "ascent";
+export const PEAK_VIEWS: PeakView[] = ["range", "map", "ascent"];
 
 export interface Data {
   v: 1;
@@ -65,6 +70,8 @@ export interface Data {
   acts: Activity[];
   /** slot start minute → activity id (your usual day) */
   plan: Record<string, string>;
+  /** the plan as it stood on each day, so history can show what was planned */
+  planLog: Record<string, Record<string, string>>;
   log: Pomodoro[];
   todos: Todo[];
   peaks: Peak[];
@@ -84,9 +91,10 @@ export const FOCUS: Activity = { id: "focus", name: "Focus", k: -1 };
 export function defaults(): Data {
   return {
     v: 1,
-    settings: { location: null, sleepStart: 1350, sleepEnd: 360, playStart: 420, playEnd: 1350, theme: "forest", onboarded: false },
+    settings: { location: null, sleepStart: 1350, sleepEnd: 360, playStart: 420, playEnd: 1350, theme: "citrine", onboarded: false, peakView: "range" },
     acts: DEFAULT_ACTS,
     plan: {},
+    planLog: {},
     log: [],
     todos: [],
     peaks: [],
@@ -174,8 +182,9 @@ export function sanitize(raw: unknown): Data {
     sleepEnd: num(s.sleepEnd, 0, 1439, d.settings.sleepEnd),
     playStart: num(s.playStart, 0, 1410, d.settings.playStart),
     playEnd: num(s.playEnd, 30, 1440, d.settings.playEnd),
-    theme: THEMES.some((t) => t.id === s.theme) ? s.theme : "forest",
+    theme: THEMES.some((t) => t.id === s.theme) ? s.theme : "citrine",
     onboarded: s.onboarded === true,
+    peakView: PEAK_VIEWS.includes(s.peakView) ? s.peakView : "range",
   };
   if (d.settings.playEnd <= d.settings.playStart) d.settings.playEnd = Math.min(1440, d.settings.playStart + 30);
   if (Array.isArray(r.acts)) {
@@ -184,9 +193,35 @@ export function sanitize(raw: unknown): Data {
   }
   const ids = new Set(d.acts.map((a) => a.id));
   if (r.plan && typeof r.plan === "object") for (const [k, v] of Object.entries(r.plan)) if (/^\d+$/.test(k) && typeof v === "string" && ids.has(v)) d.plan[k] = v;
+  if (r.planLog && typeof r.planLog === "object") for (const [day, pl] of Object.entries(r.planLog)) {
+    if (!isDateKey(day) || !pl || typeof pl !== "object") continue;
+    const clean: Record<string, string> = {};
+    for (const [k, v] of Object.entries(pl as Record<string, unknown>)) if (/^\d+$/.test(k) && typeof v === "string" && ids.has(v)) clean[k] = v;
+    d.planLog[day] = clean;
+  }
   if (Array.isArray(r.log)) d.log = r.log.filter((p: any) => p && isDateKey(p.date) && typeof p.act === "string").map((p: any) => ({ date: p.date, at: num(p.at, 0, 1439, 0), act: p.act, slot: typeof p.slot === "number" ? p.slot : null }));
   if (Array.isArray(r.todos)) d.todos = r.todos.filter((t: any) => t && typeof t.text === "string").map((t: any) => ({ id: str(t.id, 40) || uid(), text: str(t.text, 300), done: t.done === true }));
   if (Array.isArray(r.peaks)) d.peaks = r.peaks.filter((p: any) => p && typeof p.name === "string" && isDateKey(p.date)).map((p: any) => ({ id: str(p.id, 40) || uid(), name: str(p.name, 60), date: p.date, set: isDateKey(p.set) ? p.set : p.date }));
   if (Array.isArray(r.entries)) d.entries = r.entries.filter((e: any) => e && isDateKey(e.date) && typeof e.text === "string").map((e: any) => ({ id: str(e.id, 40) || uid(), date: e.date, at: num(e.at, 0, 1e15, 0), kind: e.kind === "note" ? "note" : "journal", mood: num(e.mood, 0, 5, 0), energy: num(e.energy, 0, 5, 0), type: str(e.type, 30), text: str(e.text, 20000) }));
   return d;
+}
+
+/** The plan for a day: the snapshot kept for that day, or today's plan for today and later. */
+export function planFor(d: Pick<Data, "plan" | "planLog">, day: DateKey, today: DateKey): Record<string, string> {
+  if (d.planLog[day]) return d.planLog[day];
+  return day >= today ? d.plan : {};
+}
+
+/** Planned beads and which of them were done, for one day. */
+export function beadsOn(d: Pick<Data, "plan" | "planLog" | "log" | "settings">, day: DateKey, today: DateKey) {
+  const plan = planFor(d, day, today);
+  const done = new Set(d.log.filter((p) => p.date === day && p.slot != null).map((p) => p.slot));
+  return Object.entries(plan).map(([m, act]) => ({ m: Number(m), act, done: done.has(Number(m)) })).sort((a, b) => a.m - b.m);
+}
+
+/** Mark a planned bead done (or not) by hand, without running the timer. */
+export function setBeadDone(d: Data, day: DateKey, m: number, act: string, done: boolean): Data {
+  const log = d.log.filter((p) => !(p.date === day && p.slot === m));
+  if (done) log.push({ date: day, at: m, act, slot: m });
+  return { ...d, log };
 }

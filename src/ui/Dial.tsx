@@ -4,7 +4,7 @@
  * as beads on the outer ring, and a 25-minute stopwatch at the heart.
  * Midnight at the bottom, noon at the top, as in Polivon.
  */
-import { memo, type KeyboardEvent, type MouseEvent } from "react";
+import { memo, useEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent } from "react";
 import type { DaySky } from "@/engines/sky";
 import { sunUp } from "@/engines/sky";
 import { hm, span, type ThemeId } from "@/domain/model";
@@ -107,13 +107,89 @@ const FACE: Record<ThemeId, [string, string, string]> = {
   glass: ["#f4f8f7", "#0c2622", "#eef3f1"],
 };
 
+/** Ring where a finger or the mouse reaches the beads (in dial units). */
+const RING_IN = 146, RING_OUT = 196;
+/** How far, in minutes, the magnifier reaches either side of the finger. */
+const REACH = 80;
+const circDist = (a: number, b: number) => { const d = Math.abs(a - b) % 1440; return Math.min(d, 1440 - d); };
+
+/** Bead nearest a minute, if one is within reach. */
+export function nearestSlot(slots: { m: number }[], minute: number, within = 30): number | null {
+  let best: number | null = null, bd = Infinity;
+  for (const s of slots) { const d = circDist(s.m + 12.5, minute); if (d < bd) { bd = d; best = s.m; } }
+  return bd <= within ? best : null;
+}
+
+/** Magnification for a bead at distance d (minutes) from the finger: 0 far away, 1 under it. */
+export const lens = (d: number) => { const t = Math.max(0, 1 - d / REACH); return t * t * (3 - 2 * t); };
+
 function DialImpl(p: DialProps) {
+  const svg = useRef<SVGSVGElement>(null);
+  const [probe, setProbe] = useState<number | null>(null);
+  const pressed = useRef<{ id: number; moved: boolean; x: number; y: number } | null>(null);
+  const local = (cx: number, cy: number) => {
+    const m = svg.current?.getScreenCTM();
+    if (!m) return null;
+    const pt = new DOMPoint(cx, cy).matrixTransform(m.inverse());
+    const dx = pt.x - C, dy = pt.y - C, r = Math.hypot(dx, dy);
+    const turn = ((Math.atan2(dx, -dy) / TAU) + 1) % 1;
+    return { r, minute: (((turn - 0.5) * 1440) % 1440 + 1440) % 1440 };
+  };
+  // Keep the page from scrolling while a finger is on the bead ring (iOS needs a non-passive listener).
+  useEffect(() => {
+    const el = svg.current;
+    if (!el) return;
+    const stop = (e: TouchEvent) => {
+      const t = e.touches[0], q = t && local(t.clientX, t.clientY);
+      if (q && q.r >= RING_IN && q.r <= RING_OUT && p.slots.length) e.preventDefault();
+    };
+    el.addEventListener("touchstart", stop, { passive: false });
+    return () => el.removeEventListener("touchstart", stop);
+  }, [p.slots.length]);
+  const near = probe != null ? nearestSlot(p.slots, probe) : null;
+  const lastNear = useRef<number | null>(null);
+  useEffect(() => {
+    if (near != null && near !== lastNear.current && pressed.current) navigator.vibrate?.(4);
+    lastNear.current = near;
+  }, [near]);
+  const onDown = (e: PointerEvent<SVGSVGElement>) => {
+    const q = local(e.clientX, e.clientY);
+    if (!q || q.r < RING_IN || q.r > RING_OUT || !p.slots.length) return;
+    pressed.current = { id: e.pointerId, moved: false, x: e.clientX, y: e.clientY };
+    e.currentTarget.setPointerCapture(e.pointerId);
+    setProbe(q.minute);
+  };
+  const onMove = (e: PointerEvent<SVGSVGElement>) => {
+    const q = local(e.clientX, e.clientY);
+    if (!q) return;
+    if (pressed.current) {
+      if (Math.hypot(e.clientX - pressed.current.x, e.clientY - pressed.current.y) > 6) pressed.current.moved = true;
+      setProbe(q.minute);
+    } else if (e.pointerType === "mouse") {
+      setProbe(q.r >= RING_IN && q.r <= RING_OUT && p.slots.length ? q.minute : null);
+    }
+  };
+  const onUp = (e: PointerEvent<SVGSVGElement>) => {
+    if (!pressed.current) return;
+    const q = local(e.clientX, e.clientY);
+    pressed.current = null;
+    const m = q ? q.minute : probe;
+    if (m != null) {
+      const hit = nearestSlot(p.slots, m, 20);
+      if (hit != null) p.onPick(hit);
+      else if (span(p.sleepStart, m) < span(p.sleepStart, p.sleepEnd)) p.onExplain("sleep");
+    }
+    if (e.pointerType !== "mouse") setProbe(null);
+  };
+  const onCancel = () => { pressed.current = null; setProbe(null); };
+  const probeSlot = near != null ? p.slots.find((x) => x.m === near) : null;
+
   const paint = skyPainter(p.sky);
   const ink = (m: number) => paint(m).l > 0.55;
   const [face, rim, halo] = FACE[p.theme];
   const prog = Math.max(0, Math.min(1, 1 - p.timer.left / p.timer.total));
   const mm = Math.floor(p.timer.left / 60000), ss = Math.floor((p.timer.left % 60000) / 1000);
-  const timerText = `${String(mm).padStart(2, "0")}:${String(ss).padStart(2, "0")}`;
+  const timerText = ss ? `${mm} min ${ss} s` : `${mm} min`;
   const dayNow = p.sky ? sunUp(p.sky, p.now) : false;
   const orb = P(p.now, 86), n1 = P(p.now, 128), n2 = P(p.now, 172), sub = polar(50, prog);
   const clickSky = (e: MouseEvent<SVGGElement>) => {
@@ -125,7 +201,7 @@ function DialImpl(p: DialProps) {
   };
   const label = p.sky?.sunrise != null && p.sky.sunset != null ? `Daylight ${hm(p.sky.sunrise)} to ${hm(p.sky.sunset)}.` : p.sky ? (p.sky.polar === "night" ? "The sun stays down today." : "The sun stays up today.") : "No location set.";
   return (
-    <svg className="dial" role="group" aria-label={`24-hour dial. ${label} Now ${hm(p.now)}.`} viewBox="0 0 360 360">
+    <svg ref={svg} className={probe != null ? "dial probing" : "dial"} onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onCancel} onPointerLeave={(e) => { if (e.pointerType === "mouse" && !pressed.current) setProbe(null); }} role="group" aria-label={`24-hour dial. ${label} Now ${hm(p.now)}.`} viewBox="0 0 360 360">
       <defs>
         <radialGradient id="sunGlow"><stop offset="0" stopColor="#ffe9a8" stopOpacity="0.95" /><stop offset="0.35" stopColor="#ffd36b" stopOpacity="0.55" /><stop offset="1" stopColor="#ffd36b" stopOpacity="0" /></radialGradient>
         <radialGradient id="nightGlow"><stop offset="0" stopColor="#ffffff" stopOpacity="0.7" /><stop offset="1" stopColor="#ffffff" stopOpacity="0" /></radialGradient>
@@ -134,18 +210,19 @@ function DialImpl(p: DialProps) {
       <circle cx={C} cy={C} r={177} fill="rgba(20,45,36,0.035)" />
       <circle cx={C} cy={C} r={160} fill="none" stroke="rgba(20,45,36,0.09)" strokeWidth={18} />
       <circle cx={C} cy={C} r={138} fill="none" stroke="rgba(20,45,36,0.09)" strokeWidth={10} />
-      <path className="draw" pathLength={1} d={arc(160, p.sleepStart, p.sleepEnd)} fill="none" stroke={p.sleepColour} strokeWidth={18} strokeLinecap="round" onClick={() => p.onExplain("sleep")} style={{ cursor: "help" }}>
+      <path className="draw" pathLength={1} d={arc(160, p.sleepStart, p.sleepEnd)} fill="none" stroke={p.sleepColour} strokeWidth={18} strokeLinecap="round" style={{ cursor: "help" }}>
         <title>{`Sleep ${hm(p.sleepStart)} to ${hm(p.sleepEnd)}`}</title>
       </path>
       {p.slots.map((s, i) => {
-        const pt = P(s.m + 12.5, 160), on = p.sel === s.m;
+        const g = probe != null ? lens(circDist(s.m + 12.5, probe)) : 0;
+        const pt = P(s.m + 12.5, 160 + 12 * g), on = p.sel === s.m || near === s.m;
         return (
           <circle
             key={s.m}
             className="bead pop"
             cx={pt.x}
             cy={pt.y}
-            r={on ? 8.5 : 6.2}
+            r={(on ? 8.5 : 6.2) * (1 + 1.1 * g)}
             fill={s.colour ?? "transparent"}
             fillOpacity={s.colour && !s.done ? 0.5 : 1}
             stroke={on ? "#142d24" : s.colour ? (s.done ? s.colour : "transparent") : "rgba(20,45,36,0.3)"}
@@ -155,7 +232,6 @@ function DialImpl(p: DialProps) {
             tabIndex={0}
             aria-pressed={on}
             aria-label={`${s.name} session, ${hm(s.m)} to ${hm(s.m + 25)}${s.done ? ", done" : ""}`}
-            onClick={() => p.onPick(s.m)}
             onKeyDown={key(() => p.onPick(s.m))}
           />
         );
@@ -212,9 +288,15 @@ function DialImpl(p: DialProps) {
       <circle cx={C} cy={C} r={4.5} fill={p.timer.colour} stroke={face} strokeWidth={1.5} pointerEvents="none" />
       <g role="button" tabIndex={0} aria-label={`${p.timer.name} timer, ${timerText} left. ${p.timer.running ? "Pause" : "Start"}.`} onClick={p.onToggle} onKeyDown={key(p.onToggle)} className="centre">
         <circle cx={C} cy={C} r={62} fill="transparent" />
-        <text x={C} y={164} textAnchor="middle" className="dial-act" fill={rim}>{p.timer.name.toUpperCase()}</text>
-        <rect x={151} y={182} width={58} height={22} rx={5} fill={rim} />
-        <text x={C} y={198} textAnchor="middle" className="dial-time" fill="#f4efe3">{timerText}</text>
+        {probeSlot ? (
+          <g pointerEvents="none">
+            <rect x={128} y={150} width={104} height={44} rx={12} fill={rim} />
+            <text x={C} y={167} textAnchor="middle" className="dial-act" fill="#f4efe3">{probeSlot.name.toUpperCase()}</text>
+            <text x={C} y={186} textAnchor="middle" className="dial-probe" fill="#f4efe3">{`${hm(probeSlot.m)}–${hm(probeSlot.m + 25)}`}</text>
+          </g>
+        ) : (
+          <text x={C} y={p.timer.running || prog > 0.001 ? 162 : 168} textAnchor="middle" className="dial-act" fill={rim}>{p.timer.name.toUpperCase()}</text>
+        )}
       </g>
     </svg>
   );

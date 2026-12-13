@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Dial, type DialSlot, type SkyPart } from "@/ui/Dial";
-import { Sheet, Stepper } from "@/ui/Sheet";
+import { Sheet } from "@/ui/Sheet";
+import { DayRanges } from "@/ui/DayRanges";
 import { daySky } from "@/engines/sky";
 import { useClock } from "@/domain/clock";
 import { update, useData } from "@/domain/store";
 import { TOTAL, useTimer } from "@/domain/timer";
-import { actColour, duration, FOCUS, hm, slotAt, slotStarts, span, SLEEP_K, uid, type Activity } from "@/domain/model";
+import { actColour, FOCUS, hm, setBeadDone, slotAt, slotStarts, SLEEP_K, uid, type Activity } from "@/domain/model";
 import { Guide } from "./Guide";
 import { SettingsSheet } from "./Settings";
 import { History } from "./History";
@@ -45,6 +46,11 @@ export function Today() {
     if (want !== timer.act || cur !== timer.slot) timer.choose(want, cur);
   }, [cur, d.plan, timer.running, timer.left, timer.act, timer.slot]);
 
+  // Keep a copy of the plan for each day, so history knows what was planned.
+  useEffect(() => {
+    if (!d.planLog[today] && Object.keys(d.plan).length) update((x) => ({ ...x, planLog: { ...x.planLog, [today]: x.plan } }));
+  }, [today, d.plan, d.planLog]);
+
   const tAct = actOf(timer.act);
   const date = new Date();
   const dateLine = `${DAYS[date.getDay()]}, ${date.getDate()} ${MONTHS[date.getMonth()]}`;
@@ -53,7 +59,7 @@ export function Today() {
     update((x) => {
       const plan = { ...x.plan };
       if (id) plan[m] = id; else delete plan[m];
-      return { ...x, plan };
+      return { ...x, plan, planLog: { ...x.planLog, [today]: plan } };
     });
     if (m === cur && !timer.running && timer.left === TOTAL) timer.choose(id ?? "focus", m);
   };
@@ -65,14 +71,6 @@ export function Today() {
     if (sel != null) assign(sel, id);
     setDraft("");
   };
-  const step = (key: "sleepStart" | "sleepEnd" | "playStart" | "playEnd", by: number) =>
-    update((x) => {
-      const st = { ...x.settings };
-      if (key === "playStart") st.playStart = Math.max(0, Math.min(st.playEnd - 30, st.playStart + by));
-      else if (key === "playEnd") st.playEnd = Math.max(st.playStart + 30, Math.min(1440, st.playEnd + by));
-      else st[key] = (((st[key] + by) % 1440) + 1440) % 1440;
-      return { ...x, settings: st };
-    });
 
   const explain = useCallback((p: SkyPart) => { setFocusPart(p); setSheet("guide"); }, []);
   const toggle = useCallback(() => (timer.running ? timer.pause() : timer.start()), [timer]);
@@ -104,7 +102,7 @@ export function Today() {
         <button type="button" className="icon-btn press" onClick={() => setSheet("settings")} aria-label="Settings">
           <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="12" cy="12" r="3.2" /><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1" /></svg>
         </button>
-        <button type="button" className="icon-btn press" onClick={() => setSheet("history")} aria-label="Pomodoro history">
+        <button type="button" className="icon-btn press" onClick={() => setSheet("history")} aria-label="Play history">
           <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M3 15V9M9 19V5M15 15v-4M21 19V8" /></svg>
         </button>
       </header>
@@ -147,6 +145,13 @@ export function Today() {
                   ))}
                   <button type="button" className="chip press" aria-pressed={sel != null && !d.plan[sel]} onClick={() => sel != null && assign(sel, null)} style={{ color: "#142d24", background: "rgba(20,45,36,0.06)" }}>Leave open</button>
                 </div>
+                {sel != null && d.plan[sel] && (
+                  <button type="button" className="pill press" aria-pressed={doneSlots.has(sel)} onClick={() => update((x) => setBeadDone(x, today, sel, d.plan[sel], !doneSlots.has(sel)))}
+                    style={{ marginTop: 10, width: "100%", display: "flex", alignItems: "center", justifyContent: "center", gap: 8, background: doneSlots.has(sel) ? colourOf(actOf(d.plan[sel])) : "rgba(20,45,36,0.08)", color: doneSlots.has(sel) ? "#fff" : "#142d24" }}>
+                    <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><path d="M3 8.5l3.2 3L13 4.5" /></svg>
+                    {doneSlots.has(sel) ? "Done · tap to undo" : "Mark as done"}
+                  </button>
+                )}
                 <div style={{ display: "flex", gap: 8, marginTop: 10 }}>
                   <input className="field" value={draft} onChange={(e) => setDraft(e.target.value)} onKeyDown={(e) => e.key === "Enter" && addAct()} placeholder="New activity, like Spanish" aria-label="New activity" maxLength={40} style={{ background: "rgba(20,45,36,0.06)", color: "#142d24" }} />
                   <button type="button" className="pill press" onClick={addAct} style={{ background: "#142d24", color: "#f6f3ea" }}>Add</button>
@@ -158,12 +163,8 @@ export function Today() {
           <div className={editing ? "fold open" : "fold"}>
             <div>
               <div style={{ margin: "12px 12px 0", borderRadius: 16, background: "rgba(255,255,255,0.6)", color: "#142d24" }}>
-                <Stepper label="Bedtime" value={hm(s.sleepStart)} onDown={() => step("sleepStart", -15)} onUp={() => step("sleepStart", 15)} />
-                <Stepper label="Wake up" value={hm(s.sleepEnd)} onDown={() => step("sleepEnd", -15)} onUp={() => step("sleepEnd", 15)} />
-                <Stepper label="Play starts" value={hm(s.playStart)} onDown={() => step("playStart", -30)} onUp={() => step("playStart", 30)} />
-                <Stepper label="Play ends" value={hm(s.playEnd % 1440)} onDown={() => step("playEnd", -30)} onUp={() => step("playEnd", 30)} />
+                <DayRanges s={s} theme={theme} onChange={(patch) => update((x) => ({ ...x, settings: { ...x.settings, ...patch } }))} />
               </div>
-              <p className="status" style={{ fontSize: 13 }}>{duration(span(s.sleepStart, s.sleepEnd))} of sleep · {starts.length} sessions fit in your play time</p>
             </div>
           </div>
         </section>
@@ -197,8 +198,8 @@ export function Today() {
       <Sheet open={sheet === "settings"} title="Settings" onClose={() => setSheet(null)}>
         <SettingsSheet onGuide={() => { setFocusPart(null); setSheet("guide"); }} onEdit={() => { setSheet(null); setEditing(true); }} />
       </Sheet>
-      <Sheet open={sheet === "history"} title="Pomodoro history" onClose={() => setSheet(null)}>
-        <History today={today} />
+      <Sheet open={sheet === "history"} title="Play history" onClose={() => setSheet(null)}>
+        <History today={today} theme={theme} />
       </Sheet>
     </main>
   );

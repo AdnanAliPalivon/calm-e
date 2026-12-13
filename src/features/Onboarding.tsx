@@ -4,7 +4,7 @@ import { useClock } from "@/domain/clock";
 import { daySky } from "@/engines/sky";
 import { actColour, duration, hm, slotStarts, span, SLEEP_K } from "@/domain/model";
 import { Dial } from "@/ui/Dial";
-import { Stepper } from "@/ui/Sheet";
+import { PlayRange, SleepRange } from "@/ui/DayRanges";
 import { PlaceSearch } from "@/ui/PlaceSearch";
 import { ThemeCards } from "./Settings";
 import { TOTAL } from "@/domain/timer";
@@ -19,7 +19,6 @@ export function Onboarding() {
   const { now, today } = useClock(s.location?.tz);
   const sky = useMemo(() => (s.location ? daySky(today, s.location) : null), [today, s.location]);
   const set = (patch: Partial<typeof s>) => update((x) => ({ ...x, settings: { ...x.settings, ...patch } }));
-  const wrap = (v: number) => ((v % 1440) + 1440) % 1440;
   const starts = slotStarts(s);
   const blocked = step === 1 && !s.location;
   const finish = () => set({ onboarded: true });
@@ -69,10 +68,7 @@ export function Onboarding() {
           <>
             <h1 style={{ margin: 0, font: "700 28px/1.15 var(--title)" }}>When do you sleep?</h1>
             <p className="muted" style={{ margin: "6px 0 14px", fontSize: 15 }}>One unbroken band on the outer ring. Calm-e won’t plan anything inside it.</p>
-            <div className="card" style={{ margin: 0 }}>
-              <Stepper label="Bedtime" value={hm(s.sleepStart)} onDown={() => set({ sleepStart: wrap(s.sleepStart - 15) })} onUp={() => set({ sleepStart: wrap(s.sleepStart + 15) })} />
-              <Stepper label="Wake up" value={hm(s.sleepEnd)} onDown={() => set({ sleepEnd: wrap(s.sleepEnd - 15) })} onUp={() => set({ sleepEnd: wrap(s.sleepEnd + 15) })} />
-            </div>
+            <div className="card ranges" style={{ margin: 0 }}><SleepRange s={s} theme={s.theme} onChange={set} /></div>
             <p className="muted" style={{ margin: "10px 4px 0", fontSize: 15 }}>{duration(span(s.sleepStart, s.sleepEnd))} of sleep.</p>
           </>
         )}
@@ -80,10 +76,7 @@ export function Onboarding() {
           <>
             <h1 style={{ margin: 0, font: "700 28px/1.15 var(--title)" }}>When is your time to play?</h1>
             <p className="muted" style={{ margin: "6px 0 14px", fontSize: 15 }}>Clinic, study, guitar, a run. Calm-e cuts this window into 25-minute sessions with a 5-minute break after each. You choose what each one is for.</p>
-            <div className="card" style={{ margin: 0 }}>
-              <Stepper label="Starts" value={hm(s.playStart)} onDown={() => set({ playStart: Math.max(0, s.playStart - 30) })} onUp={() => set({ playStart: Math.min(s.playEnd - 30, s.playStart + 30) })} />
-              <Stepper label="Ends" value={hm(s.playEnd % 1440)} onDown={() => set({ playEnd: Math.max(s.playStart + 30, s.playEnd - 30) })} onUp={() => set({ playEnd: Math.min(1440, s.playEnd + 30) })} />
-            </div>
+            <div className="card ranges" style={{ margin: 0 }}><PlayRange s={s} theme={s.theme} onChange={set} /></div>
             <p className="muted" style={{ margin: "10px 4px 0", fontSize: 15 }}>{starts.length} sessions of 25 minutes fit before bedtime.</p>
           </>
         )}
