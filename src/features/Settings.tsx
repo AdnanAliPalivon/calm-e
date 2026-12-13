@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode, type TouchEvent } from "react";
 import { eraseAll, lastBackup, lockQuestion, update, useData } from "@/domain/store";
 import { dayKey, restoreFile, saveBackup } from "@/domain/backup";
 import { PasscodeSettings } from "./Lock";
@@ -85,7 +85,7 @@ function Activities({ theme }: { theme: ThemeId }) {
       ))}
       <div className="row" style={{ gap: 8 }}>
         <input className="field" value={draft} onChange={(e) => setDraft(e.target.value)} onKeyDown={(e) => e.key === "Enter" && add()} placeholder="New activity, like Spanish" aria-label="New activity name" maxLength={40} style={{ flex: 1 }} />
-        <button type="button" className="pill primary press" onClick={add} style={{ height: 40 }}>Add</button>
+        <button type="button" className="pill primary press" onClick={add} style={{ height: 44 }}>Add</button>
       </div>
     </div>
   );
@@ -146,115 +146,189 @@ export function SettingsSheet() {
       setMsg("That file isn’t a Calm-e backup. Nothing was changed.");
     }
   };
+  const [page, setPage] = useState<Page | null>(null);
+  useEffect(() => { const on = () => setPage(null); window.addEventListener("calme:settings", on); return () => window.removeEventListener("calme:settings", on); }, []);
+  const back = () => setPage(null);
+  const opened = useRef<Page | null>(null);
+  useEffect(() => {
+    const body = document.querySelector(".sheet.open .body");
+    body?.scrollTo({ top: 0 });
+    // focus follows: into the page's back button, or back to the row it came from
+    const el = page ? body?.querySelector<HTMLElement>(".set-back") : opened.current ? body?.querySelector<HTMLElement>(`[data-page=${opened.current}]`) : null;
+    el?.focus({ preventScroll: true });
+    if (page) opened.current = page;
+  }, [page]);
+  // Swipe right from the left edge to go back, as in the iPhone's own Settings.
+  const swipe = useRef<{ x: number; y: number } | null>(null);
+  const edge = {
+    onTouchStart: (e: TouchEvent) => { const t = e.touches[0], r = e.currentTarget.getBoundingClientRect(); swipe.current = t.clientX - r.left < 32 ? { x: t.clientX, y: t.clientY } : null; },
+    onTouchEnd: (e: TouchEvent) => { const t = e.changedTouches[0], s0 = swipe.current; swipe.current = null; if (s0 && t.clientX - s0.x > 70 && Math.abs(t.clientY - s0.y) < 50) back(); },
+  };
+  const rows: [Page, string, string, string][] = [
+    ["you", "You and your greeting", s.name || "Your name", "#e3a514"],
+    ["privacy", "Privacy", lockQuestion() ? "Passcode on" : "Passcode off", "#4f7cac"],
+    ["day", "Your day", `${s.location?.name.split(",")[0] ?? "No location"} · ${d.acts.length} activities`, "#2f8f6b"],
+    ["look", "Look", THEMES.find((x) => x.id === s.theme)?.name ?? "", "#b0569a"],
+    ["language", "Language", LANGS.find((l) => l.id === s.lang)?.native ?? "", "#c2632d"],
+    ["data", "Your data", last ? `Last backup ${last === dayKey() ? "today" : last}` : "Not backed up yet", "#6b6f7a"],
+  ];
+  if (page == null) {
+    return (
+      <div className="set-home">
+        <div className="card" role="list" aria-label="Settings sections" style={{ marginTop: 14 }}>
+          {rows.map(([id, label, note, c]) => (
+            <button key={id} type="button" role="listitem" data-page={id} className="row press set-row" onClick={() => setPage(id)} aria-label={`${label}: ${note}`}>
+              <span className="set-ico" aria-hidden="true" style={{ background: c }}>{ICONS[id]}</span>
+              <span style={{ flex: 1, minWidth: 0 }}><span style={{ display: "block" }}>{label}</span><span className="small muted set-note">{note}</span></span>
+              <span aria-hidden="true" style={{ color: "var(--label3)", fontSize: 20 }}>›</span>
+            </button>
+          ))}
+        </div>
+        <p className="note">Everything stays on this phone. Nothing is sent to a server.</p>
+      </div>
+    );
+  }
+  const title = rows.find((r) => r[0] === page)![1];
   return (
-    <>
-      <h3 className="section-label" style={{ marginTop: 14 }}>You</h3>
-      <div className="card">
-        <label className="row" style={{ gap: 12 }}>
-          <span style={{ flex: "none", width: 64 }}>Name</span>
-          <input className="field" aria-label="Name" value={s.name} onChange={(e) => set({ name: e.target.value.slice(0, 40) })} placeholder="What should Calm-e call you?" style={{ background: "none", padding: 0, flex: 1, minWidth: 0 }} />
-        </label>
-      </div>
-      <h3 className="section-label">Privacy</h3>
-      <PasscodeSettings onLocked={() => window.dispatchEvent(new Event("calme:close-settings"))} />
-
-      <h3 className="section-label">Greeting</h3>
-      <div className="card" role="radiogroup" aria-label="Greeting">
-        {([[false, "By the time of day", "Good morning, good evening…"], [true, "In my own words", ""]] as const).map(([own, l, note]) => (
-          <button key={l} type="button" role="radio" aria-checked={s.greetOwn === own} className="row press" onClick={() => { set({ greetOwn: own }); if (own) window.setTimeout(() => document.getElementById("greet-words")?.focus(), 80); }} style={{ width: "100%", border: 0, background: "none", textAlign: "left" }}>
-            <span style={{ flex: 1 }}>{l}{note && <span className="small muted" style={{ display: "block" }}>{note}</span>}</span>
-            <span aria-hidden="true" className="radio-dot" data-on={s.greetOwn === own} />
-          </button>
-        ))}
-        <div className={s.greetOwn ? "fold open" : "fold"}><div>
-          <div className="row">
-            <input className="field" aria-label="Greeting words" value={s.greet} maxLength={40} tabIndex={s.greetOwn ? 0 : -1}
-              id="greet-words"
-              onChange={(e) => set({ greet: e.target.value })} onBlur={(e) => set({ greet: e.target.value.trim() })}
-              placeholder="Subha khair, Welcome back, Salaam…" style={{ flex: 1 }} />
+    <div className="set-page" {...edge}>
+      <button type="button" className="text-btn press set-back" onClick={back}>‹ Settings</button>
+      <h2 className="set-title">{title}</h2>
+      {page === "you" && (
+        <>
+          <div className="card">
+            <label className="row" style={{ gap: 12 }}>
+              <span style={{ flex: "none", width: 64 }}>Name</span>
+              <input className="field" aria-label="Name" value={s.name} onChange={(e) => set({ name: e.target.value.slice(0, 40) })} placeholder="What should Calm-e call you?" style={{ background: "none", padding: 0, flex: 1, minWidth: 0 }} />
+            </label>
           </div>
-        </div></div>
-      </div>
-      <p className="note" style={{ marginTop: 6 }}>Today will say: <b>{greeting(new Date().getHours(), s.name, s.greetOwn ? s.greet : "", translate(s.lang, d.words))}</b></p>
+          <h3 className="section-label">Greeting</h3>
+          <div className="card" role="radiogroup" aria-label="Greeting">
+            {([[false, "By the time of day", "Good morning, good evening…"], [true, "In my own words", ""]] as const).map(([own, l, note]) => (
+              <button key={l} type="button" role="radio" aria-checked={s.greetOwn === own} className="row press" onClick={() => { set({ greetOwn: own }); if (own) window.setTimeout(() => document.getElementById("greet-words")?.focus(), 80); }} style={{ width: "100%", border: 0, background: "none", textAlign: "left" }}>
+                <span style={{ flex: 1 }}>{l}{note && <span className="small muted" style={{ display: "block" }}>{note}</span>}</span>
+                <span aria-hidden="true" className="radio-dot" data-on={s.greetOwn === own} />
+              </button>
+            ))}
+            <div className={s.greetOwn ? "fold open" : "fold"}><div>
+              <div className="row">
+                <input className="field" aria-label="Greeting words" value={s.greet} maxLength={40} tabIndex={s.greetOwn ? 0 : -1}
+                  id="greet-words"
+                  onChange={(e) => set({ greet: e.target.value })} onBlur={(e) => set({ greet: e.target.value.trim() })}
+                  placeholder="Subha khair, Welcome back, Salaam…" style={{ flex: 1 }} />
+              </div>
+            </div></div>
+          </div>
+          <p className="note" style={{ marginTop: 6 }}>Today will say: <b>{greeting(new Date().getHours(), s.name, s.greetOwn ? s.greet : "", translate(s.lang, d.words))}</b></p>
 
-      <h3 className="section-label">Your day</h3>
-      <div className="card">
-        <button type="button" className="row press" aria-expanded={locOpen} onClick={() => setLocOpen(!locOpen)} style={{ width: "100%", border: 0, background: "none", textAlign: "left" }}>
-          <span style={{ flex: 1 }}>Location</span><span className="muted" style={{ maxWidth: "60%", textAlign: "right", fontSize: 15 }}>{s.location?.name ?? "Not set"}</span><span aria-hidden="true" style={{ color: "var(--label3)" }}>›</span>
-        </button>
-        <div className={locOpen ? "fold open" : "fold"}><div><div style={{ padding: "8px 16px 12px" }}>
-          <PlaceSearch value={s.location} onPick={(location) => { update((x) => ({ ...x, settings: { ...x.settings, location } })); setLocOpen(false); }} />
-        </div></div></div>
-      </div>
-      <div className="card day-card" style={{ marginTop: 8 }}>
-        <DayPreview />
-        <DayBudget s={s} theme={s.theme} onChange={(next) => update((x) => ({ ...x, settings: next }))} />
-      </div>
+        </>
+      )}
+      {page === "privacy" && (
+        <>
+          <PasscodeSettings onLocked={() => window.dispatchEvent(new Event("calme:close-settings"))} />
 
-      <h3 className="section-label">What beads can be for</h3>
-      <Activities theme={s.theme} />
-      <p className="note" style={{ marginTop: 6 }}>Deleting one clears it from today’s plan. Sessions you already did stay in your history.</p>
+        </>
+      )}
+      {page === "day" && (
+        <>
+          <div className="card">
+            <button type="button" className="row press" aria-expanded={locOpen} onClick={() => setLocOpen(!locOpen)} style={{ width: "100%", border: 0, background: "none", textAlign: "left" }}>
+              <span style={{ flex: 1 }}>Location</span><span className="muted" style={{ maxWidth: "60%", textAlign: "right", fontSize: 15 }}>{s.location?.name ?? "Not set"}</span><span aria-hidden="true" style={{ color: "var(--label3)" }}>›</span>
+            </button>
+            <div className={locOpen ? "fold open" : "fold"}><div><div style={{ padding: "8px 16px 12px" }}>
+              <PlaceSearch value={s.location} onPick={(location) => { update((x) => ({ ...x, settings: { ...x.settings, location } })); setLocOpen(false); }} />
+            </div></div></div>
+          </div>
+          <div className="card day-card" style={{ marginTop: 8 }}>
+            <DayPreview />
+            <DayBudget s={s} theme={s.theme} onChange={(next) => update((x) => ({ ...x, settings: next }))} />
+          </div>
 
-      <h3 className="section-label">Look</h3>
-      <div style={{ padding: "0 16px" }}>
-        <ThemeCards value={s.theme} onPick={(theme) => update((x) => ({ ...x, settings: { ...x.settings, theme } }))} />
-      </div>
-      <div className="card" style={{ marginTop: 10 }}>
-        <Switch label="Glowing sun and moon" note="Sunrise and sunset glow as they near; the sun and moon softly pulse." on={s.glow} onChange={(v) => set({ glow: v })} />
-      </div>
-      <h3 className="section-label">Draw my peaks as</h3>
-      <Choice label="Draw my peaks as" value={s.peakView} options={[["range", "Range", "One landscape, a trail to each summit."], ["map", "Trail map", "Contour lines and trails, like a hiking map."], ["ascent", "Ascent", "One mountain per peak; swipe between them."]] as readonly (readonly [PeakView, string, string])[]} onPick={(peakView) => set({ peakView })} />
+          <h3 className="section-label">What beads can be for</h3>
+          <Activities theme={s.theme} />
+          <p className="note" style={{ marginTop: 6 }}>Deleting one clears it from today’s plan. Sessions you already did stay in your history.</p>
 
-      <h3 className="section-label">Language</h3>
-      <Choice label="Language" value={s.lang} options={LANGS.map((l) => [l.id, l.native] as const)} onPick={(lang) => { set({ lang }); setWordsOpen(lang === "wbl" && Object.keys(d.words).length === 0); }} />
-      {s.lang === "wbl" && (
-        <div className="card" style={{ marginTop: 8 }}>
-          <button type="button" className="row press" aria-expanded={wordsOpen} onClick={() => setWordsOpen(!wordsOpen)} style={{ width: "100%", border: 0, background: "none", textAlign: "left" }}>
-            <span style={{ flex: 1 }}>Wakhi words<span className="small muted" style={{ display: "block" }}>{Object.keys(d.words).length} of {Object.keys(WORDS).length} typed · blank ones show in English</span></span>
-            <span aria-hidden="true" style={{ color: "var(--label3)", transition: "transform .3s", transform: `rotate(${wordsOpen ? 90 : 0}deg)` }}>›</span>
-          </button>
-          {wordsOpen && (
-            <div role="list" aria-label="Wakhi words">
-              {(Object.keys(WORDS) as WordKey[]).map((k) => (
-                <label key={k} role="listitem" className="row" style={{ gap: 10 }}>
-                  <span className="muted" style={{ flex: "0 0 44%", fontSize: 15 }}>{WORDS[k]}</span>
-                  <input className="field" lang="wbl" aria-label={`Wakhi for ${WORDS[k]}`} value={d.words[k] ?? ""} maxLength={60} placeholder="—"
-                    onChange={(e) => update((x) => { const words = { ...x.words }; if (e.target.value) words[k] = e.target.value; else delete words[k]; return { ...x, words }; })}
-                    style={{ background: "none", padding: 0, flex: 1, minWidth: 0 }} />
-                </label>
-              ))}
+        </>
+      )}
+      {page === "look" && (
+        <>
+          <div style={{ padding: "0 16px" }}>
+            <ThemeCards value={s.theme} onPick={(theme) => update((x) => ({ ...x, settings: { ...x.settings, theme } }))} />
+          </div>
+          <div className="card" style={{ marginTop: 10 }}>
+            <Switch label="Glowing sun and moon" note="Sunrise and sunset glow as they near; the sun and moon softly pulse." on={s.glow} onChange={(v) => set({ glow: v })} />
+          </div>
+          <h3 className="section-label">Draw my peaks as</h3>
+          <Choice label="Draw my peaks as" value={s.peakView} options={[["range", "Range", "One landscape, a trail to each summit."], ["map", "Trail map", "Contour lines and trails, like a hiking map."], ["ascent", "Ascent", "One mountain per peak; swipe between them."]] as readonly (readonly [PeakView, string, string])[]} onPick={(peakView) => set({ peakView })} />
+
+        </>
+      )}
+      {page === "language" && (
+        <>
+          <Choice label="Language" value={s.lang} options={LANGS.map((l) => [l.id, l.native] as const)} onPick={(lang) => { set({ lang }); setWordsOpen(lang === "wbl" && Object.keys(d.words).length === 0); }} />
+          {s.lang === "wbl" && (
+            <div className="card" style={{ marginTop: 8 }}>
+              <button type="button" className="row press" aria-expanded={wordsOpen} onClick={() => setWordsOpen(!wordsOpen)} style={{ width: "100%", border: 0, background: "none", textAlign: "left" }}>
+                <span style={{ flex: 1 }}>Wakhi words<span className="small muted" style={{ display: "block" }}>{Object.keys(d.words).length} of {Object.keys(WORDS).length} typed · blank ones show in English</span></span>
+                <span aria-hidden="true" style={{ color: "var(--label3)", transition: "transform .3s", transform: `rotate(${wordsOpen ? 90 : 0}deg)` }}>›</span>
+              </button>
+              {wordsOpen && (
+                <div role="list" aria-label="Wakhi words">
+                  {(Object.keys(WORDS) as WordKey[]).map((k) => (
+                    <label key={k} role="listitem" className="row" style={{ gap: 10 }}>
+                      <span className="muted" style={{ flex: "0 0 44%", fontSize: 15 }}>{WORDS[k]}</span>
+                      <input className="field" lang="wbl" aria-label={`Wakhi for ${WORDS[k]}`} value={d.words[k] ?? ""} maxLength={60} placeholder="—"
+                        onChange={(e) => update((x) => { const words = { ...x.words }; if (e.target.value) words[k] = e.target.value; else delete words[k]; return { ...x, words }; })}
+                        style={{ background: "none", padding: 0, flex: 1, minWidth: 0 }} />
+                    </label>
+                  ))}
+                </div>
+              )}
             </div>
           )}
-        </div>
-      )}
 
-      <h3 className="section-label">Your data</h3>
-      <div className="card">
-        <div className="row" style={{ display: "block" }}>
-          <span style={{ display: "block", fontWeight: 600 }}>Where it lives</span>
-          <span className="small muted">Only on this phone, inside Calm-e’s own storage in the browser. Every change is saved the moment you make it. Nothing is sent to a server.</span>
-        </div>
-        <div className="row"><span style={{ flex: 1 }}>Last backup</span><span className="muted" style={{ fontSize: 15 }}>{last ? (last === dayKey() ? "Today" : last) : "Never"}</span></div>
-        <button type="button" className="row press" onClick={backup} style={{ width: "100%", border: 0, background: "none", textAlign: "left", color: "var(--accent-text)", fontWeight: 600 }}>Back up now</button>
-        <button type="button" className="row press" onClick={() => file.current?.click()} style={{ width: "100%", border: 0, background: "none", textAlign: "left", color: "var(--accent-text)" }}>Restore from a backup</button>
-        <input ref={file} type="file" accept="application/json,.json" hidden onChange={(e) => { importData(e.target.files?.[0]); e.target.value = ""; }} />
-        {!erase ? (
-          <button type="button" className="row press" onClick={() => setErase(true)} style={{ width: "100%", border: 0, background: "none", textAlign: "left", color: "#c2372d" }}>Erase everything…</button>
-        ) : (
-          <div className="row" style={{ flexWrap: "wrap" }}>
-            <span style={{ flex: "1 1 100%", fontSize: 15 }}>Erase all plans, sessions, peaks, journal pages and settings from this device? This can’t be undone.</span>
-            <button type="button" className="pill press" onClick={() => { eraseAll(); setErase(false); }} style={{ background: "#c2372d", color: "#fff" }}>Erase everything</button>
-            <button type="button" className="pill soft press" onClick={() => setErase(false)}>Keep my data</button>
+        </>
+      )}
+      {page === "data" && (
+        <>
+          <div className="card">
+            <div className="row" style={{ display: "block" }}>
+              <span style={{ display: "block", fontWeight: 600 }}>Where it lives</span>
+              <span className="small muted">Only on this phone, inside Calm-e’s own storage in the browser. Every change is saved the moment you make it. Nothing is sent to a server.</span>
+            </div>
+            <div className="row"><span style={{ flex: 1 }}>Last backup</span><span className="muted" style={{ fontSize: 15 }}>{last ? (last === dayKey() ? "Today" : last) : "Never"}</span></div>
+            <button type="button" className="row press" onClick={backup} style={{ width: "100%", border: 0, background: "none", textAlign: "left", color: "var(--accent-text)", fontWeight: 600 }}>Back up now</button>
+            <button type="button" className="row press" onClick={() => file.current?.click()} style={{ width: "100%", border: 0, background: "none", textAlign: "left", color: "var(--accent-text)" }}>Restore from a backup</button>
+            <input ref={file} type="file" accept="application/json,.json" hidden onChange={(e) => { importData(e.target.files?.[0]); e.target.value = ""; }} />
+            {!erase ? (
+              <button type="button" className="row press" onClick={() => setErase(true)} style={{ width: "100%", border: 0, background: "none", textAlign: "left", color: "#c2372d" }}>Erase everything…</button>
+            ) : (
+              <div className="row" style={{ flexWrap: "wrap" }}>
+                <span style={{ flex: "1 1 100%", fontSize: 15 }}>Erase all plans, sessions, peaks, journal pages and settings from this device? This can’t be undone.</span>
+                <button type="button" className="pill press" onClick={() => { eraseAll(); setErase(false); }} style={{ background: "#c2372d", color: "#fff" }}>Erase everything</button>
+                <button type="button" className="pill soft press" onClick={() => setErase(false)}>Keep my data</button>
+              </div>
+            )}
           </div>
-        )}
-      </div>
-      <p className="note" aria-live="polite">{msg || (lockQuestion() ? "Backups are encrypted: they open only with your passcode or your answer." : "Turn on the passcode above to encrypt your backups too.")}</p>
-      <h3 className="section-label">Moving to a new phone</h3>
-      <ol className="card steps">
-        <li>Here, tap <b>Back up now</b> and choose <b>AirDrop</b> to your new phone, or save it to <b>Files › iCloud Drive</b>.</li>
-        <li>On the new phone, open Calm-e and tap <b>Moving from another phone?</b> on the first screen.</li>
-        <li>Pick the backup file{lockQuestion() ? ", then enter your passcode" : ""}. Everything is back.</li>
-      </ol>
-    </>
+          <p className="note" aria-live="polite">{msg || (lockQuestion() ? "Backups are encrypted: they open only with your passcode or your answer." : "Turn on the passcode above to encrypt your backups too.")}</p>
+          <h3 className="section-label">Moving to a new phone</h3>
+          <ol className="card steps">
+            <li>Here, tap <b>Back up now</b> and choose <b>AirDrop</b> to your new phone, or save it to <b>Files › iCloud Drive</b>.</li>
+            <li>On the new phone, open Calm-e and tap <b>Moving from another phone?</b> on the first screen.</li>
+            <li>Pick the backup file{lockQuestion() ? ", then enter your passcode" : ""}. Everything is back.</li>
+          </ol>
+        </>
+      )}
+    </div>
   );
 }
+
+type Page = "you" | "privacy" | "day" | "look" | "language" | "data";
+const ico = (d: string) => <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d={d} /></svg>;
+const ICONS: Record<Page, ReactNode> = {
+  you: ico("M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21a8 8 0 0 1 16 0"),
+  privacy: ico("M6 11h12v10H6zM8.5 11V7.5a3.5 3.5 0 0 1 7 0V11"),
+  day: ico("M12 3v2M12 19v2M3 12h2M19 12h2M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z"),
+  look: ico("M12 3a9 9 0 1 0 0 18c1.5 0 2-1 2-2s-1-1.5-1-2.5 1-1.5 2-1.5h2a4 4 0 0 0 4-4c0-4.4-4-8-9-8zM7.5 11h.01M10 7.5h.01M15 7.5h.01"),
+  language: ico("M4 5h9M8.5 3v2M6 5c0 4 3 7 6 8M11 5c0 4-3 8-7 9M13 21l4-9 4 9M14.5 18h5"),
+  data: ico("M4 6c0-1.7 3.6-3 8-3s8 1.3 8 3-3.6 3-8 3-8-1.3-8-3zM4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"),
+};

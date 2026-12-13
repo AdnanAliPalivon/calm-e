@@ -79,8 +79,30 @@ export function Debrief() {
 
       {(
         <>
+          <section className="card rise write-card" aria-label="Write a page">
+            <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 8 }}>
+              <p style={{ margin: 0, flex: 1, minWidth: 0, font: "600 20px/1.2 var(--title)" }}>{k[2]}</p>
+              <label className="kind-pick press">
+                <span aria-hidden="true">{k[1]}</span>
+                <svg aria-hidden="true" width="10" height="10" viewBox="0 0 10 10"><path d="M2 3.5l3 3 3-3" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" /></svg>
+                <select aria-label="Page type" value={kind} onChange={(e) => setKind(e.target.value)}>
+                  {KINDS.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+                </select>
+              </label>
+            </div>
+            <input className="field page-title" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Heading" aria-label="Heading" maxLength={120} />
+            <textarea id="page" className={listening ? "field live" : "field"} value={body} onChange={(e) => setBody(e.target.value)} readOnly={listening} aria-label={k[2]} placeholder="Write, or tap the mic and talk. Your words appear as you speak." rows={6} style={{ marginTop: 8 }} />
+            <div style={{ display: "flex", alignItems: "center", gap: 10, marginTop: 10 }}>
+              <button type="button" className="icon-btn mic press" aria-pressed={listening} aria-label={listening ? "Pause dictation" : "Dictate"} onClick={dict.toggle} style={{ width: 44, height: 44, borderRadius: 22 }}>
+                <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><rect x="9" y="3" width="6" height="12" rx="3" /><path d="M5 11a7 7 0 0 0 14 0M12 18v3" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" /></svg>
+              </button>
+              <span style={{ flex: 1 }} />
+              <button type="button" className="pill primary press" onClick={save}>Save</button>
+            </div>
+            <p className="small muted" aria-live="polite" style={{ margin: "8px 0 0", minHeight: 18 }}>{msg}</p>
+          </section>
           {(
-            <section className="card rise" style={{ marginTop: 14, padding: 16 }}>
+            <section className="card rise" style={{ marginTop: 12, padding: 16 }} aria-label="How are you">
               <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
                 <Face mood={moodV} energy={energyV} label={mood || energy ? `A face that looks ${mood ? MOODS[mood - 1].toLowerCase() : "unsure"}, with ${energy ? ENERGY[energy - 1].toLowerCase() : "unnoted"} energy` : "A face waiting for your answer"} />
                 <div>
@@ -95,27 +117,6 @@ export function Debrief() {
               </div></div>
             </section>
           )}
-          {(
-            <>
-              <h2 className="section-label">Write a page</h2>
-              <div className="chips" role="group" aria-label="Page type" style={{ padding: "0 16px", flexWrap: "nowrap", overflowX: "auto", scrollbarWidth: "none" }}>
-                {KINDS.map(([id, label]) => <button key={id} type="button" className="chip press" aria-pressed={kind === id} onClick={() => setKind(id)} style={{ flex: "none" }}>{label}</button>)}
-              </div>
-            </>
-          )}
-          <section className="card rise" style={{ marginTop: 12, padding: 14 }}>
-            <p style={{ margin: "0 0 8px", font: "600 20px var(--title)" }}>{k[2]}</p>
-            <input className="field page-title" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Heading" aria-label="Heading" maxLength={120} />
-            <textarea id="page" className={listening ? "field live" : "field"} value={body} onChange={(e) => setBody(e.target.value)} readOnly={listening} aria-label={k[2]} placeholder="Write, or tap the mic and talk. Your words appear as you speak." rows={6} style={{ marginTop: 8 }} />
-            <div style={{ display: "flex", alignItems: "center", gap: 10, marginTop: 10 }}>
-              <button type="button" className="icon-btn mic press" aria-pressed={listening} aria-label={listening ? "Pause dictation" : "Dictate"} onClick={dict.toggle} style={{ width: 44, height: 44, borderRadius: 22 }}>
-                <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><rect x="9" y="3" width="6" height="12" rx="3" /><path d="M5 11a7 7 0 0 0 14 0M12 18v3" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" /></svg>
-              </button>
-              <span style={{ flex: 1 }} />
-              <button type="button" className="pill primary press" onClick={save}>Save</button>
-            </div>
-            <p className="small muted" aria-live="polite" style={{ margin: "8px 0 0", minHeight: 18 }}>{msg}</p>
-          </section>
           <p className="note">Kept on this device, for you only. No patient names or details.</p>
         </>
       )}
@@ -239,7 +240,7 @@ function Feel({ name, words, value, onChange, track }: { name: string; words: st
       </div>
       <input type="range" className={value ? "feel" : "feel unset"} min={1} max={5} step={0.05} value={value || 3} aria-label={name} aria-valuetext={r ? words[r - 1] : "not noted"}
         onChange={(e) => onChange(Number(e.target.value))} onPointerUp={(e) => onChange(Math.round(Number((e.target as HTMLInputElement).value)))} onKeyUp={(e) => onChange(Math.round(Number((e.target as HTMLInputElement).value)))} style={{ background: track }} />
-      <div aria-hidden="true" style={{ display: "flex", justifyContent: "space-between", fontSize: 11, color: "var(--label3)", fontWeight: 600 }}>
+      <div aria-hidden="true" style={{ display: "flex", justifyContent: "space-between", fontSize: 13, color: "var(--label2)", fontWeight: 600 }}>
         {words.map((w, i) => <span key={w} style={{ color: r === i + 1 ? "var(--label)" : undefined, transition: "color .2s" }}>{w}</span>)}
       </div>
     </div>

@@ -1,5 +1,11 @@
 import { expect, test, type Page } from "@playwright/test";
 
+/** Open Settings at one of its pages. */
+async function settings(page: Page, section: string) {
+  await page.getByRole("button", { name: "Settings" }).click();
+  await page.getByRole("list", { name: "Settings sections" }).getByRole("listitem", { name: new RegExp(`^${section}:`) }).click();
+}
+
 async function onboard(page: Page) {
   await page.goto("/");
   await page.getByRole("button", { name: "Get started" }).click();
@@ -49,7 +55,7 @@ test("the dial guide explains the sky with times", async ({ page }) => {
 
 test("settings switch the theme for every screen", async ({ page }) => {
   await onboard(page);
-  await page.getByRole("button", { name: "Settings" }).click();
+  await settings(page, "Look");
   await page.getByRole("radio", { name: /Glass/ }).click();
   await expect(page.locator(".ce")).toHaveAttribute("data-theme", "glass");
   await page.getByRole("button", { name: "Done" }).click();
@@ -69,11 +75,11 @@ test("peaks count the days", async ({ page }) => {
   await expect(page.getByRole("img", { name: /1 trail from today: Mt. Rainier, 0 of \d+ days worked/ })).toBeVisible();
   await page.getByRole("button", { name: "Worked on Mt. Rainier today" }).click();
   await expect(page.getByRole("img", { name: /Mt. Rainier, 1 of \d+ days worked/ })).toBeVisible();
-  await page.getByRole("button", { name: "Settings" }).click();
+  await settings(page, "Look");
   await page.getByRole("radio", { name: /Trail map/ }).click();
   await page.keyboard.press("Escape");
   await expect(page.getByRole("img", { name: /1 trail from today: Mt. Rainier/ })).toBeVisible();
-  await page.getByRole("button", { name: "Settings" }).click();
+  await settings(page, "Look");
   await page.getByRole("radio", { name: /Ascent/ }).click();
   await page.keyboard.press("Escape");
   await expect(page.getByRole("img", { name: /^Mt. Rainier: a trail up a mountain/ })).toBeVisible();
@@ -129,7 +135,7 @@ test("a finished session makes the app glow", async ({ page }) => {
 
 test("sleep, work and play always add up to 24 hours", async ({ page }) => {
   await onboard(page);
-  await page.getByRole("button", { name: "Settings" }).click();
+  await settings(page, "Your day");
   const sum = page.getByRole("img", { name: /: 24 hours$/ });
   const total = async () => {
     const parts = /Sleep (.+), work (.+), play (.+): 24 hours/.exec((await sum.getAttribute("aria-label"))!)!.slice(1);
@@ -155,7 +161,7 @@ test("sleep, work and play always add up to 24 hours", async ({ page }) => {
 
 test("the name can be typed in Settings, letter by letter", async ({ page }) => {
   await onboard(page);
-  await page.getByRole("button", { name: "Settings" }).click();
+  await settings(page, "You and your greeting");
   const f = page.getByLabel("Name", { exact: true });
   await f.click();
   await f.evaluate((i: HTMLInputElement) => i.setSelectionRange(i.value.length, i.value.length));
@@ -214,7 +220,7 @@ test("the moon shows only when it is up and the sky is dark", async ({ page }) =
 
 test("bead activities can be renamed, deleted and added in Settings", async ({ page }) => {
   await onboard(page);
-  await page.getByRole("button", { name: "Settings" }).click();
+  await settings(page, "Your day");
   const list = page.getByRole("list", { name: "Bead activities" });
   await list.getByLabel("Rename Clinic").fill("Ward round");
   await list.getByLabel("Rename Ward round").or(list.getByLabel("Rename Clinic")).press("Enter");
@@ -252,13 +258,15 @@ test("a peak's dates can be changed", async ({ page }) => {
 
 test("the greeting can be my own words, and Wakhi words replace English ones", async ({ page }) => {
   await onboard(page);
-  await page.getByRole("button", { name: "Settings" }).click();
+  await settings(page, "You and your greeting");
   await page.getByRole("radio", { name: "In my own words" }).click();
   const words = page.getByLabel("Greeting words");
   await expect(words).toBeFocused();
   await expect(words).toHaveValue("");
   await expect(words).toHaveAttribute("placeholder", /Subha khair/);
   await words.fill("Welcome back");
+  await page.getByRole("button", { name: "‹ Settings" }).click();
+  await page.getByRole("listitem", { name: /^Language:/ }).click();
   await page.getByRole("radio", { name: /Wakhi/ }).click();
   await page.getByLabel("Wakhi for Peaks").fill("Test-peaks");
   await page.getByRole("dialog", { name: "Settings" }).getByRole("button", { name: "Done" }).click();
@@ -324,7 +332,7 @@ test("a passcode locks the journal, encrypted, and opens with the right digits",
   await page.getByRole("link", { name: "Debrief" }).click();
   await page.getByLabel("Heading").fill("Synthetic secret page");
   await page.getByRole("button", { name: "Save" }).click();
-  await page.getByRole("button", { name: "Settings" }).click();
+  await settings(page, "Privacy");
   await page.getByRole("button", { name: "Turn on passcode" }).click();
   await typePin(page, "4826");
   await typePin(page, "4826");
@@ -346,7 +354,7 @@ test("a passcode locks the journal, encrypted, and opens with the right digits",
 
 test("a forgotten passcode: the answer opens it, then a new passcode is set", async ({ page }) => {
   await onboard(page);
-  await page.getByRole("button", { name: "Settings" }).click();
+  await settings(page, "Privacy");
   await page.getByRole("button", { name: "Turn on passcode" }).click();
   await typePin(page, "4826");
   await typePin(page, "4826");
@@ -379,13 +387,15 @@ test("an encrypted backup moves the journal to a new phone", async ({ page, brow
   await page.getByRole("link", { name: "Debrief" }).click();
   await page.getByLabel("Heading").fill("Synthetic page to move");
   await page.getByRole("button", { name: "Save" }).click();
-  await page.getByRole("button", { name: "Settings" }).click();
+  await settings(page, "Privacy");
   await page.getByRole("button", { name: "Turn on passcode" }).click();
   await typePin(page, "4826");
   await typePin(page, "4826");
   await page.getByLabel("Answer", { exact: true }).fill("Testville");
   await page.getByRole("button", { name: "Turn on passcode" }).click();
   await expect(page.getByText("Passcode on. Your journal is now encrypted on this device.")).toBeVisible();
+  await page.getByRole("button", { name: "‹ Settings" }).click();
+  await page.getByRole("listitem", { name: /^Your data:/ }).click();
   await expect(page.getByText("Never")).toBeVisible();
   const [dl] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Back up now" }).click()]);
   expect(dl.suggestedFilename()).toMatch(/^calm-e-backup-\d{4}-\d\d-\d\d\.json$/);
@@ -430,4 +440,63 @@ test("the page may only talk to its own site", async ({ page }) => {
   expect(csp).toContain("script-src 'self'");
   const blocked = await page.evaluate(() => fetch("https://example.com/").then(() => false, () => true));
   expect(blocked).toBe(true);
+});
+
+test("settings is a short list; each part opens on its own page and comes back", async ({ page }) => {
+  await onboard(page);
+  await page.getByRole("button", { name: "Settings" }).click();
+  const list = page.getByRole("list", { name: "Settings sections" });
+  await expect(list.getByRole("listitem")).toHaveCount(6);
+  await list.getByRole("listitem", { name: /^Look:/ }).click();
+  await expect(page.getByRole("heading", { name: "Look" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "‹ Settings" })).toBeFocused();
+  await page.getByRole("button", { name: "‹ Settings" }).click();
+  await expect(list.getByRole("listitem", { name: /^Look:/ })).toBeFocused();
+});
+
+test("Debrief opens on the writing card; the page type is one picker", async ({ page }) => {
+  await onboard(page);
+  await page.getByRole("link", { name: "Debrief" }).click();
+  const write = page.getByRole("region", { name: "Write a page" });
+  const feel = page.getByRole("region", { name: "How are you" });
+  expect((await write.boundingBox())!.y).toBeLessThan((await feel.boundingBox())!.y);
+  await page.getByLabel("Page type").selectOption("gratitude");
+  await expect(write.getByText("Today I’m grateful for…")).toBeVisible();
+});
+
+test("a sideways swipe moves between Today, Peaks and Debrief", async ({ page }, info) => {
+  test.skip(info.project.name !== "iphone", "touch only");
+  await onboard(page);
+  const swipe = async (from: number, to: number) => page.evaluate(([a, b]) => {
+    const el = document.querySelector("main h1")!;
+    const t = (x: number) => ({ identifier: 1, target: el, clientX: x, clientY: 400 });
+    const fire = (type: string, touches: object[], changed: object[]) => el.dispatchEvent(Object.assign(new Event(type, { bubbles: true }), { touches, changedTouches: changed }));
+    fire("touchstart", [t(a)], [t(a)]);
+    fire("touchend", [], [t(b)]);
+  }, [from, to]);
+  await swipe(320, 80);
+  await expect(page).toHaveURL(/#\/peaks$/);
+  await swipe(320, 80);
+  await expect(page).toHaveURL(/#\/debrief$/);
+  await swipe(80, 320);
+  await expect(page).toHaveURL(/#\/peaks$/);
+});
+
+test("holding a planned bead ticks it done; holding again undoes it", async ({ page }, info) => {
+  test.skip(info.project.name !== "desktop", "mouse hold");
+  await onboard(page);
+  await page.getByRole("button", { name: /^Open session, 19:00 to/ }).click();
+  await page.getByRole("group", { name: "Activity for this session" }).getByRole("button", { name: "Run" }).click();
+  const bead = page.getByRole("button", { name: /^Run session, 19:00 to/ });
+  const hold = async () => {
+    const b = (await bead.boundingBox())!;
+    await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
+    await page.mouse.down(); await page.waitForTimeout(700); await page.mouse.up();
+  };
+  const row = page.getByRole("list", { name: "Today’s planned sessions" }).getByRole("listitem").first();
+  await hold();
+  await expect(page.getByText("Run at 19:00 marked done. Hold again to undo.")).toBeVisible();
+  await expect(row.getByText("Done", { exact: true })).toBeVisible();
+  await hold();
+  await expect(row.getByText("Not marked")).toBeVisible();
 });

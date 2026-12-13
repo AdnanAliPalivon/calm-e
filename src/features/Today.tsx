@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Dial, type DialSlot } from "@/ui/Dial";
 import { Sheet } from "@/ui/Sheet";
+import { haptic } from "@/ui/haptic";
 import { daySky, moonAltitude, moonNow, moonShows, sunAltitude } from "@/engines/sky";
 import { useClock } from "@/domain/clock";
 import { update, useData, useT } from "@/domain/store";
@@ -77,11 +78,21 @@ export function Today() {
     if (sel != null) assign(sel, id);
     setDraft("");
   };
-  const mark = (m: number, act: string, state: BeadState) => update((x) => setBead(x, today, m, act, state));
+  const mark = (m: number, act: string, state: BeadState) => { if (state === "done") haptic(10); update((x) => setBead(x, today, m, act, state)); };
 
   const toggle = useCallback(() => (timer.running ? timer.pause() : timer.start()), [timer]);
   const justDone = timer.finishedAt != null && Date.now() - timer.finishedAt < 10 * 60000;
-  const status = sel != null
+  const [flash, setFlash] = useState("");
+  useEffect(() => { if (!flash) return; const t = window.setTimeout(() => setFlash(""), 3500); return () => window.clearTimeout(t); }, [flash]);
+  // Hold a planned bead to tick it done (hold again to undo); hold an open one to choose what it's for.
+  const hold = (m: number) => {
+    const act = d.plan[m];
+    if (!act) { setSel(m); return; }
+    const b = beads.find((x) => x.m === m), done = b?.state === "done";
+    mark(m, act, done ? null : "done");
+    setFlash(`${actOf(act).name} at ${hm(m)} ${done ? "unmarked" : "marked done"}. Hold again to undo.`);
+  };
+  const status = flash ? flash : sel != null
     ? `${slots.find((x) => x.m === sel)?.name ?? "Open"} · starts ${hm(sel)}`
     : justDone ? "Session done. Take five minutes away from the screen."
     : !s.location ? "Add your location in Settings to see your sky."
@@ -120,6 +131,7 @@ export function Today() {
             timer={{ left: timer.left, total: TOTAL, running: timer.running, name: tAct.name, colour: colourOf(tAct) }}
             onPick={(m) => setSel(sel === m ? null : m)}
             onToggle={toggle}
+            onLong={hold}
           />
           <div className="controls">
             <button type="button" className="round press" onClick={timer.reset} aria-label="Reset timer">

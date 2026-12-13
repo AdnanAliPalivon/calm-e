@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useRef, type PointerEvent, type ReactNode } from "react";
 
 /** A bottom sheet on phones, a centred panel on wide screens. Escape or the scrim closes it. */
 export function Sheet({ open, title, onClose, children }: { open: boolean; title: string; onClose: () => void; children: ReactNode }) {
@@ -8,6 +8,26 @@ export function Sheet({ open, title, onClose, children }: { open: boolean; title
   // re-running it moved focus away from whatever field was being typed in.
   const close = useRef(onClose);
   close.current = onClose;
+  // Pull the top of the sheet down to close it.
+  const drag = useRef<{ y: number; dy: number; at: number } | null>(null);
+  const setY = (dy: number) => { if (ref.current) ref.current.style.translate = dy ? `0 ${dy}px` : ""; };
+  const down = (e: PointerEvent<HTMLDivElement>) => {
+    if ((e.target as Element).closest("button")) return;
+    drag.current = { y: e.clientY, dy: 0, at: Date.now() };
+    e.currentTarget.setPointerCapture(e.pointerId);
+    ref.current?.classList.add("dragging");
+  };
+  const move = (e: PointerEvent<HTMLDivElement>) => {
+    if (!drag.current) return;
+    drag.current.dy = Math.max(0, e.clientY - drag.current.y);
+    setY(drag.current.dy);
+  };
+  const up = () => {
+    const g = drag.current; drag.current = null;
+    ref.current?.classList.remove("dragging");
+    setY(0);
+    if (g && (g.dy > 110 || (g.dy > 40 && g.dy / (Date.now() - g.at) > 0.6))) close.current();
+  };
   useEffect(() => {
     if (!open) return;
     back.current = document.activeElement;
@@ -24,11 +44,13 @@ export function Sheet({ open, title, onClose, children }: { open: boolean; title
     <>
       <div className={open ? "scrim open" : "scrim"} onClick={onClose} />
       <section ref={ref} className={open ? "sheet open" : "sheet"} role="dialog" aria-modal="true" aria-label={title} aria-hidden={!open} inert={!open}>
+        <div className="drag" onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}>
         <div className="grab" />
         <div className="bar">
           <span style={{ width: 64 }} />
           <h2>{title}</h2>
           <button type="button" className="text-btn press" onClick={onClose} style={{ width: 64, textAlign: "right" }}>Done</button>
+        </div>
         </div>
         <div className="body">{children}</div>
       </section>

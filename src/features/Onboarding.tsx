@@ -26,7 +26,7 @@ export function Onboarding() {
   const set = (patch: Partial<typeof s>) => update((x) => ({ ...x, settings: { ...x.settings, ...patch } }));
   const starts = playSlots(s);
   const blocked = (step === 2 && !s.location) || (step === 1 && !s.name.trim());
-  const finish = () => set({ onboarded: true, name: s.name.trim() });
+  const finish = () => { set({ onboarded: true, name: s.name.trim() }); window.scrollTo({ top: 0 }); };
   const showDial = step >= 2 && step <= 3;
   return (
     <main className="screen" style={{ paddingBottom: 140 }} aria-label="Set up Calm-e">

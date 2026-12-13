@@ -67,7 +67,7 @@ export function Peaks() {
   };
   return (
     <main className="screen peaks" aria-labelledby="peaks-title">
-      <PageHead id="peaks-title" kicker={next ? `Next: ${next.name} in ${dayNumber(next.date) - dayNumber(today)} ${dayNumber(next.date) - dayNumber(today) === 1 ? "day" : "days"}` : "What are you working toward?"} title={t("peaks")} actions={
+      <PageHead id="peaks-title" kicker={next ? `Next: ${next.name} in ${dayNumber(next.date) - dayNumber(today)} ${dayNumber(next.date) - dayNumber(today) === 1 ? "day" : "days"}` : "Goals ahead"} title={t("peaks")} actions={
         <button type="button" className="icon-btn press" onClick={() => setAdding(!adding)} aria-expanded={adding} aria-label={adding ? "Close" : "Add a peak"} style={{ background: "var(--accent)", color: "var(--accent-ink)" }}>
           <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" style={{ transition: "transform .35s cubic-bezier(.3,1.4,.5,1)", transform: `rotate(${adding ? 45 : 0}deg)` }}><path d="M8 2v12M2 8h12" /></svg>
         </button>} />

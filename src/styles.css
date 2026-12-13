@@ -25,7 +25,7 @@ button { cursor: pointer; }
 .head-top { display: flex; align-items: center; gap: 8px; min-height: 44px; }
 .head-top .kicker { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .head-btns { display: flex; align-items: center; gap: 8px; flex: none; }
-.head-btns .icon-btn { width: 40px; height: 40px; border-radius: 20px; }
+.head-btns .icon-btn { width: 44px; height: 44px; border-radius: 22px; }
 .head .grow { flex: 1; min-width: 0; }
 .kicker { margin: 0; font-size: 13px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--label2); }
 .title { margin: 2px 0 0; font: 700 34px/1.1 var(--title); letter-spacing: -0.02em; }
@@ -44,7 +44,7 @@ button { cursor: pointer; }
 }
 
 /* controls */
-.icon-btn { width: 40px; height: 40px; border-radius: 20px; border: 0; background: var(--fill); display: grid; place-items: center; color: var(--accent-text); }
+.icon-btn { width: 44px; height: 44px; border-radius: 22px; border: 0; background: var(--fill); display: grid; place-items: center; color: var(--accent-text); }
 .pill { height: 44px; padding: 0 22px; border-radius: 22px; border: 0; font-size: 17px; font-weight: 600; }
 .pill.primary { background: var(--accent); color: var(--accent-ink); }
 .pill.soft { background: var(--fill); color: var(--accent-text); }
@@ -54,22 +54,22 @@ button { cursor: pointer; }
 .field { width: 100%; min-width: 0; height: 44px; padding: 0 14px; border-radius: 12px; border: 0; background: var(--fill); font-size: 17px; color: var(--label); }
 textarea.field { height: auto; min-height: 140px; padding: 12px 14px; line-height: 1.4; resize: vertical; }
 .chips { display: flex; flex-wrap: wrap; gap: 8px; }
-.chip { min-height: 40px; padding: 0 14px; border-radius: 20px; border: 1.5px solid transparent; background: var(--fill); font-size: 15px; font-weight: 600; transition: background-color .2s, color .2s, transform .18s; }
+.chip { min-height: 44px; padding: 0 14px; border-radius: 20px; border: 1.5px solid transparent; background: var(--fill); font-size: 15px; font-weight: 600; transition: background-color .2s, color .2s, transform .18s; }
 .chip[aria-pressed=true] { background: var(--accent); color: var(--accent-ink); }
 .seg { position: relative; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); padding: 2px; border-radius: 9px; background: var(--fill); }
-.seg button { position: relative; z-index: 1; min-height: 32px; border: 0; background: none; font-size: 13px; font-weight: 600; border-radius: 7px; transition: background-color .25s, box-shadow .25s; }
+.seg button { position: relative; z-index: 1; min-height: 36px; border: 0; background: none; font-size: 13px; font-weight: 600; border-radius: 7px; transition: background-color .25s, box-shadow .25s; }
 .seg button[aria-pressed=true] { background: var(--thumb); box-shadow: 0 2px 6px rgba(0,0,0,0.12); }
 .stepper { display: flex; align-items: center; gap: 10px; min-height: 56px; padding: 0 14px; border-bottom: 0.5px solid var(--sep); }
 .stepper:last-child { border-bottom: 0; }
 .stepper .v { width: 62px; text-align: center; font-size: 19px; font-weight: 600; font-variant-numeric: tabular-nums; }
-.stepper button { width: 40px; height: 40px; border-radius: 20px; border: 0; background: var(--fill); font-size: 20px; color: var(--accent-text); }
+.stepper button { width: 44px; height: 44px; border-radius: 22px; border: 0; background: var(--fill); font-size: 20px; color: var(--accent-text); }
 .check { width: 26px; height: 26px; flex: none; border-radius: 13px; border: 2px solid var(--label3); background: none; display: grid; place-items: center; padding: 0; }
 .check[aria-checked=true] { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
 
 /* plate and dial */
 .plate { position: relative; margin: 10px 12px 0; border-radius: 30px; background: var(--plate); border: var(--plate-edge); box-shadow: var(--shadow); padding: 6px 0 14px; color: #142d24; }
 .ce[data-theme=glass] .plate { backdrop-filter: var(--blur); -webkit-backdrop-filter: var(--blur); }
-.plate .q { position: absolute; top: 10px; right: 10px; z-index: 1; width: 40px; height: 40px; border-radius: 20px; border: 1px solid rgba(20,45,36,0.14); background: rgba(255,255,255,0.6); color: #142d24; font-size: 18px; font-weight: 700; }
+.plate .q { position: absolute; top: 8px; right: 8px; z-index: 1; width: 44px; height: 44px; border-radius: 22px; border: 1px solid rgba(20,45,36,0.14); background: rgba(255,255,255,0.6); color: #142d24; font-size: 18px; font-weight: 700; }
 .dial { display: block; width: 100%; max-width: 380px; margin: 0 auto; height: auto; touch-action: manipulation; }
 .dial-num { font: 700 12px -apple-system, Inter, sans-serif; }
 .dial-sub { font: 600 11px -apple-system, Inter, sans-serif; }
@@ -93,7 +93,7 @@ textarea.field { height: auto; min-height: 140px; padding: 12px 14px; line-heigh
 .scrim { position: fixed; inset: 0; z-index: 40; background: rgba(0,0,0,0.32); opacity: 0; pointer-events: none; transition: opacity .3s; }
 .scrim.open { opacity: 1; pointer-events: auto; }
 .sheet { position: fixed; z-index: 41; left: 50%; bottom: 0; width: min(100%, 560px); max-height: 92dvh; display: flex; flex-direction: column; border-radius: 28px 28px 0 0; background: var(--sheet); backdrop-filter: var(--blur); -webkit-backdrop-filter: var(--blur); box-shadow: 0 -10px 40px rgba(0,0,0,0.2); transform: translate(-50%, 105%); transition: transform .5s cubic-bezier(.32,.72,0,1), visibility 0s .5s; visibility: hidden; padding-bottom: env(safe-area-inset-bottom); }
-.sheet.open { transform: translate(-50%, 0); visibility: visible; transition: transform .5s cubic-bezier(.32,.72,0,1); }
+.sheet.open { transform: translate(-50%, 0); visibility: visible; transition: transform .5s cubic-bezier(.32,.72,0,1), translate .35s cubic-bezier(.32,.72,0,1); }
 .sheet .grab { width: 36px; height: 5px; border-radius: 3px; background: var(--label3); margin: 8px auto 0; flex: none; }
 .sheet .bar { display: flex; align-items: center; justify-content: space-between; padding: 6px 16px 0; flex: none; }
 .sheet .bar h2 { margin: 0; font-size: 17px; font-weight: 600; }
@@ -143,7 +143,7 @@ textarea.field { height: auto; min-height: 140px; padding: 12px 14px; line-heigh
 .bud-sum { margin-bottom: 4px; }
 .bud-ribbon { display: flex; height: 22px; border-radius: 8px; overflow: hidden; gap: 2px; }
 .bud-ribbon span { transition: flex .2s; color: #fff; font-size: 11px; font-weight: 700; letter-spacing: .02em; display: grid; place-items: center; overflow: hidden; white-space: nowrap; text-shadow: 0 1px 2px rgba(0,0,0,.25); }
-.bud-marks { display: flex; margin-top: 3px; font-size: 11px; font-weight: 600; opacity: .7; font-variant-numeric: tabular-nums; }
+.bud-marks { display: flex; margin-top: 3px; font-size: 12px; font-weight: 600; opacity: .7; font-variant-numeric: tabular-nums; }
 .bud-marks span { min-width: 0; overflow: visible; white-space: nowrap; }
 .bud-marks .last { flex: none; }
 .bud-total { margin-top: 8px; font-size: 14px; color: var(--label2); text-align: center; font-variant-numeric: tabular-nums; }
@@ -299,3 +299,28 @@ textarea.field { height: auto; min-height: 140px; padding: 12px 14px; line-heigh
 .backup-card p { margin: 0; flex: 1; min-width: 0; font-size: 14px; color: var(--label2); }
 .backup-card b { display: block; color: var(--label); font-size: 15px; }
 @media (min-width: 960px) { .screen.wide > .backup-card, .screen.wide > .note { grid-column: 1 / -1; } }
+
+/* iPhone Text Size: --ts is set from the system setting (1 to 1.3) */
+.screen, .sheet .body, .lock { zoom: var(--ts, 1); }
+.set-row { width: 100%; border: 0; background: none; text-align: left; gap: 12px; min-height: 60px; }
+.set-ico { flex: none; width: 30px; height: 30px; border-radius: 8px; display: grid; place-items: center; }
+.set-note { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.set-page { animation: set-in .32s cubic-bezier(.32,.72,0,1); }
+.set-page, .set-home { min-height: 72dvh; }
+.set-home { animation: set-back .32s cubic-bezier(.32,.72,0,1); }
+@keyframes set-in { from { transform: translateX(40px); opacity: 0; } }
+@keyframes set-back { from { transform: translateX(-30px); opacity: 0; } }
+.set-back { display: block; min-height: 44px; padding: 0 16px; font-size: 17px; }
+.set-title { margin: 0 20px 4px; font: 700 28px/1.15 var(--title); }
+@media (prefers-reduced-motion: reduce) { .set-page, .set-home { animation: none; } }
+.write-card { margin-top: 14px; padding: 14px; }
+.kind-pick { position: relative; flex: none; display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 14px; border-radius: 22px; background: var(--fill); color: var(--accent-text); font-size: 15px; font-weight: 600; }
+.kind-pick select { position: absolute; inset: 0; opacity: 0; width: 100%; font-size: 16px; }
+.kind-pick:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
+.sheet .drag { touch-action: none; cursor: grab; }
+.sheet.dragging { transition: none; }
+/* Short phones (iPhone SE, mini): a smaller dial so the day's sessions show on the first screen */
+@media (max-height: 720px) and (max-width: 600px) {
+  .plate > .dial { max-width: min(300px, 82vw); }
+  .plate { padding-bottom: 10px; }
+}

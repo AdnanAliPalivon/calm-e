@@ -7,7 +7,7 @@ const dist = "dist";
 const files = [];
 const walk = (d) => readdirSync(d).forEach((f) => { const p = join(d, f); statSync(p).isDirectory() ? walk(p) : files.push(relative(dist, p)); });
 walk(dist);
-const list = files.filter((f) => f !== "sw.js" && !f.endsWith(".map")).sort();
+const list = files.filter((f) => f !== "sw.js" && !f.endsWith(".map") && !f.startsWith("splash/")).sort();
 const hash = createHash("sha256").update(list.join("|") + list.map((f) => statSync(join(dist, f)).size).join(",")).digest("hex").slice(0, 12);
 const sw = `const CACHE = "calme-${hash}";
 const FILES = ${JSON.stringify(["./", ...list.map((f) => "./" + f)])};

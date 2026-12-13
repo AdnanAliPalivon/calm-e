@@ -3,6 +3,8 @@
  * so it stays right after a reload, a locked phone or a sleeping laptop.
  */
 import { createContext, useContext, useEffect, useState } from "react";
+import { haptic } from "@/ui/haptic";
+import { keepAwake } from "./awake";
 import { getData, isLocked, update, useLock } from "./store";
 import { minuteIn, todayIn, type Pomodoro } from "./model";
 
@@ -58,7 +60,7 @@ function chime() {
     /* no audio */
   }
   try {
-    navigator.vibrate?.([120, 80, 120]);
+    haptic([120, 80, 120]);
   } catch {
     /* no vibration */
   }
@@ -84,6 +86,7 @@ export function useTimerEngine() {
     setT(next);
   };
 
+  useEffect(() => { keepAwake(t.endsAt != null); }, [t.endsAt]);
   useEffect(() => {
     if (t.endsAt == null) return;
     const iv = window.setInterval(() => setNow(Date.now()), 250);

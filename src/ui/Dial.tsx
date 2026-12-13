@@ -4,6 +4,7 @@
  * as beads on the outer ring, and a 25-minute stopwatch at the heart.
  * Midnight at the bottom, noon at the top, as in Polivon.
  */
+import { haptic } from "./haptic";
 import { moonName } from "@/engines/sky";
 import { memo, useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import type { DaySky } from "@/engines/sky";
@@ -40,6 +41,8 @@ export interface DialProps {
   timer: { left: number; total: number; running: boolean; name: string; colour: string };
   onPick: (m: number) => void;
   onToggle: () => void;
+  /** Press and hold a bead. */
+  onLong?: (m: number) => void;
 }
 
 /** The moon's lit part as a path, for a disc of radius r at (x, y). Phase 0 new, 180 full; waxing lit on the right. */
@@ -148,6 +151,7 @@ function DialImpl(p: DialProps) {
   const svg = useRef<SVGSVGElement>(null);
   const [probe, setProbe] = useState<number | null>(null);
   const pressed = useRef<{ id: number; moved: boolean; x: number; y: number } | null>(null);
+  const holdT = useRef<number | undefined>(undefined);
   const local = (cx: number, cy: number) => {
     const m = svg.current?.getScreenCTM();
     if (!m) return null;
@@ -170,7 +174,7 @@ function DialImpl(p: DialProps) {
   const near = probe != null ? nearestSlot(p.slots, probe) : null;
   const lastNear = useRef<number | null>(null);
   useEffect(() => {
-    if (near != null && near !== lastNear.current && pressed.current) navigator.vibrate?.(4);
+    if (near != null && near !== lastNear.current && pressed.current) haptic(4);
     lastNear.current = near;
   }, [near]);
   const onDown = (e: PointerEvent<SVGSVGElement>) => {
@@ -179,6 +183,12 @@ function DialImpl(p: DialProps) {
     pressed.current = { id: e.pointerId, moved: false, x: e.clientX, y: e.clientY };
     e.currentTarget.setPointerCapture(e.pointerId);
     setProbe(q.minute);
+    window.clearTimeout(holdT.current);
+    const hit = nearestSlot(p.slots, q.minute, 20);
+    if (p.onLong && hit != null) holdT.current = window.setTimeout(() => {
+      if (!pressed.current || pressed.current.moved) return;
+      pressed.current = null; setProbe(null); haptic(15); p.onLong!(hit);
+    }, 500);
   };
   const onMove = (e: PointerEvent<SVGSVGElement>) => {
     const q = local(e.clientX, e.clientY);
@@ -191,6 +201,7 @@ function DialImpl(p: DialProps) {
     }
   };
   const onUp = (e: PointerEvent<SVGSVGElement>) => {
+    window.clearTimeout(holdT.current);
     if (!pressed.current) return;
     const q = local(e.clientX, e.clientY);
     pressed.current = null;
@@ -201,7 +212,7 @@ function DialImpl(p: DialProps) {
     }
     if (e.pointerType !== "mouse") setProbe(null);
   };
-  const onCancel = () => { pressed.current = null; setProbe(null); };
+  const onCancel = () => { window.clearTimeout(holdT.current); pressed.current = null; setProbe(null); };
   const probeSlot = near != null ? p.slots.find((x) => x.m === near) : null;
 
   const paint = skyPainter(p.sky);

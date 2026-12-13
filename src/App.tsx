@@ -1,4 +1,6 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { isTabSwipe, swipeAllowed } from "@/ui/swipe";
+import { haptic } from "@/ui/haptic";
 import { lockNow, useData, useLock, useT } from "@/domain/store";
 import { LockScreen } from "@/features/Lock";
 import { Sheet } from "@/ui/Sheet";
@@ -11,6 +13,7 @@ import { TimerContext, useTimerEngine } from "@/domain/timer";
 import { actColour, FOCUS } from "@/domain/model";
 
 type Tab = "today" | "peaks" | "debrief";
+const TABS: Tab[] = ["today", "peaks", "debrief"];
 const read = (): Tab => (["peaks", "debrief"].includes(location.hash.slice(2)) ? (location.hash.slice(2) as Tab) : "today");
 
 const THEME_COLOUR = { forest: "#f3f0e7", citrine: "#faf3e1", glass: "#0c2622" } as const;
@@ -22,6 +25,7 @@ export function App() {
   const timer = useTimerEngine();
   const t = useT();
   const [settings, setSettings] = useState(false);
+  const swipe = useRef<{ x: number; y: number; at: number } | null>(null);
   const lk = useLock();
   // Lock again after a minute away (another app, or the phone asleep).
   useEffect(() => {
@@ -75,9 +79,19 @@ export function App() {
         <Onboarding />
       ) : (
         <>
-          {tab === "today" && <Today />}
-          {tab === "peaks" && <Peaks />}
-          {tab === "debrief" && <Debrief />}
+          <div onTouchStart={(e) => { const t = e.touches[0]; swipe.current = e.touches.length === 1 && swipeAllowed(e.target) ? { x: t.clientX, y: t.clientY, at: Date.now() } : null; }}
+            onTouchEnd={(e) => {
+              const s0 = swipe.current, t = e.changedTouches[0]; swipe.current = null;
+              if (!s0 || settings) return;
+              const dx = t.clientX - s0.x;
+              if (!isTabSwipe(dx, t.clientY - s0.y, Date.now() - s0.at)) return;
+              const next = TABS[TABS.indexOf(tab) + (dx < 0 ? 1 : -1)];
+              if (next) { haptic(6); location.hash = `#/${next}`; }
+            }}>
+            {tab === "today" && <Today />}
+            {tab === "peaks" && <Peaks />}
+            {tab === "debrief" && <Debrief />}
+          </div>
           <Sheet open={settings} title={t("settings")} onClose={() => setSettings(false)}>
             <SettingsSheet />
           </Sheet>
