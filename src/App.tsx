@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { useData, useT } from "@/domain/store";
+import { lockNow, useData, useLock, useT } from "@/domain/store";
+import { LockScreen } from "@/features/Lock";
 import { Sheet } from "@/ui/Sheet";
 import { SettingsSheet } from "@/features/Settings";
 import { Today } from "@/features/Today";
@@ -21,10 +22,22 @@ export function App() {
   const timer = useTimerEngine();
   const t = useT();
   const [settings, setSettings] = useState(false);
+  const lk = useLock();
+  // Lock again after a minute away (another app, or the phone asleep).
   useEffect(() => {
-    const on = () => setSettings(true);
+    let hiddenAt = 0;
+    const on = () => {
+      if (document.hidden) hiddenAt = Date.now();
+      else if (hiddenAt && Date.now() - hiddenAt >= 60_000) { setSettings(false); void lockNow(); }
+    };
+    document.addEventListener("visibilitychange", on);
+    return () => document.removeEventListener("visibilitychange", on);
+  }, []);
+  useEffect(() => {
+    const on = () => setSettings(true), off = () => setSettings(false);
     window.addEventListener("calme:settings", on);
-    return () => window.removeEventListener("calme:settings", on);
+    window.addEventListener("calme:close-settings", off);
+    return () => { window.removeEventListener("calme:settings", on); window.removeEventListener("calme:close-settings", off); };
   }, []);
   const ended = timer.ended;
   const endedAct = ended ? d.acts.find((a) => a.id === ended.act) ?? FOCUS : null;
@@ -56,7 +69,9 @@ export function App() {
         <span style={{ width: 340, height: 340, left: -40, bottom: -120, background: "#136a7d", animationDelay: "-12s" }} />
         <span style={{ width: 200, height: 200, right: 30, top: 40, background: "#7fd1a5", animationDelay: "-3s" }} />
       </div>
-      {!d.settings.onboarded ? (
+      {lk.state === "locked" || lk.state === "newPin" ? (
+        <LockScreen />
+      ) : !d.settings.onboarded ? (
         <Onboarding />
       ) : (
         <>

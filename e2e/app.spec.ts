@@ -11,6 +11,7 @@ async function onboard(page: Page) {
   for (let i = 0; i < 2; i++) await page.getByRole("button", { name: "Continue" }).click();
   await page.getByRole("radio", { name: /Citrine/ }).click();
   await page.getByRole("button", { name: "Continue" }).click();
+  await page.getByRole("button", { name: "Not now" }).click();
   await page.getByRole("button", { name: "Open Today" }).click();
   await expect(page.getByRole("heading", { name: /^Good (morning|afternoon|evening|night), Sam$/ })).toBeVisible();
 }
@@ -314,4 +315,60 @@ test("tapping a recent page opens just that page", async ({ page }) => {
   await expect(sheet.getByText("Mood: Good")).toBeVisible();
   await expect(sheet.getByText("Energy: Low")).toBeVisible();
   await expect(sheet.getByText("Second page")).toHaveCount(0);
+});
+
+const typePin = async (page: Page, pin: string) => { for (const d of pin) await page.getByRole("button", { name: d, exact: true }).click(); };
+
+test("a passcode locks the journal, encrypted, and opens with the right digits", async ({ page }) => {
+  await onboard(page);
+  await page.getByRole("link", { name: "Debrief" }).click();
+  await page.getByLabel("Heading").fill("Synthetic secret page");
+  await page.getByRole("button", { name: "Save" }).click();
+  await page.getByRole("button", { name: "Settings" }).click();
+  await page.getByRole("button", { name: "Turn on passcode" }).click();
+  await typePin(page, "4826");
+  await typePin(page, "4826");
+  await page.getByRole("radio", { name: "In which town did you grow up?" }).click();
+  await page.getByLabel("Answer", { exact: true }).fill("Testville");
+  await page.getByRole("button", { name: "Turn on passcode" }).click();
+  await expect(page.getByText("Passcode on. Your journal is now encrypted on this device.")).toBeVisible();
+  const stored = await page.evaluate(() => localStorage.getItem("calme:v1") ?? "");
+  expect(stored).toContain("calmeVault");
+  expect(stored).not.toContain("Synthetic secret page");
+  expect(stored).not.toContain("Sam");
+  await page.reload();
+  await expect(page.getByRole("main", { name: "Calm-e is locked" })).toBeVisible();
+  await typePin(page, "1111");
+  await expect(page.getByText("Wrong passcode.")).toBeVisible();
+  await typePin(page, "4826");
+  await expect(page.getByRole("list", { name: "Recent pages" }).getByText("Synthetic secret page")).toBeVisible();
+});
+
+test("a forgotten passcode: the answer opens it, then a new passcode is set", async ({ page }) => {
+  await onboard(page);
+  await page.getByRole("button", { name: "Settings" }).click();
+  await page.getByRole("button", { name: "Turn on passcode" }).click();
+  await typePin(page, "4826");
+  await typePin(page, "4826");
+  await page.getByLabel("Answer", { exact: true }).fill("Hill Road School");
+  await page.getByRole("button", { name: "Turn on passcode" }).click();
+  await page.getByRole("button", { name: "Lock now" }).click();
+  await expect(page.getByRole("main", { name: "Calm-e is locked" })).toBeVisible();
+  await page.getByRole("button", { name: "Forgot passcode?" }).click();
+  await expect(page.getByText("What was the name of your first school?")).toBeVisible();
+  await page.getByLabel("Your answer").fill("valley school");
+  await page.getByRole("button", { name: "Open my journal" }).click();
+  await expect(page.getByText("That answer doesn’t match.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Erase and start over…" })).toBeVisible();
+  await page.getByLabel("Your answer").fill("  hill road SCHOOL ");
+  await page.getByRole("button", { name: "Open my journal" }).click();
+  await expect(page.getByRole("heading", { name: "Set a new passcode" })).toBeVisible();
+  await typePin(page, "7310");
+  await typePin(page, "7310");
+  await expect(page.getByRole("heading", { name: /, Sam$/ })).toBeVisible();
+  await page.reload();
+  await typePin(page, "4826");
+  await expect(page.getByText("Wrong passcode.")).toBeVisible();
+  await typePin(page, "7310");
+  await expect(page.getByRole("heading", { name: /, Sam$/ })).toBeVisible();
 });

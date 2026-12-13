@@ -1,6 +1,7 @@
 import { useMemo, useRef, useState } from "react";
-import { replaceAll, update, useData } from "@/domain/store";
-import { actColour, defaults, greeting, PART, sanitize, slotStarts, SLEEP_K, THEMES, uid, type PeakView, type Settings, type ThemeId } from "@/domain/model";
+import { eraseAll, replaceAll, update, useData } from "@/domain/store";
+import { PasscodeSettings } from "./Lock";
+import { actColour, greeting, PART, sanitize, slotStarts, SLEEP_K, THEMES, uid, type PeakView, type Settings, type ThemeId } from "@/domain/model";
 import { Dial } from "@/ui/Dial";
 import { useClock } from "@/domain/clock";
 import { daySky } from "@/engines/sky";
@@ -158,6 +159,9 @@ export function SettingsSheet() {
           <input className="field" aria-label="Name" value={s.name} onChange={(e) => set({ name: e.target.value.slice(0, 40) })} placeholder="What should Calm-e call you?" style={{ background: "none", padding: 0, flex: 1, minWidth: 0 }} />
         </label>
       </div>
+      <h3 className="section-label">Privacy</h3>
+      <PasscodeSettings onLocked={() => window.dispatchEvent(new Event("calme:close-settings"))} />
+
       <h3 className="section-label">Greeting</h3>
       <div className="card" role="radiogroup" aria-label="Greeting">
         {([[false, "By the time of day", "Good morning, good evening…"], [true, "In my own words", ""]] as const).map(([own, l, note]) => (
@@ -238,7 +242,7 @@ export function SettingsSheet() {
         ) : (
           <div className="row" style={{ flexWrap: "wrap" }}>
             <span style={{ flex: "1 1 100%", fontSize: 15 }}>Erase all plans, sessions, peaks, journal pages and settings from this device? This can’t be undone.</span>
-            <button type="button" className="pill press" onClick={() => { replaceAll(defaults()); localStorage.removeItem("calme:timer"); setErase(false); }} style={{ background: "#c2372d", color: "#fff" }}>Erase everything</button>
+            <button type="button" className="pill press" onClick={() => { eraseAll(); setErase(false); }} style={{ background: "#c2372d", color: "#fff" }}>Erase everything</button>
             <button type="button" className="pill soft press" onClick={() => setErase(false)}>Keep my data</button>
           </div>
         )}

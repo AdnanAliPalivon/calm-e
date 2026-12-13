@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
-import { update, useData } from "@/domain/store";
+import { update, useData, useLock } from "@/domain/store";
+import { LockSetup } from "./Lock";
 import { useClock } from "@/domain/clock";
 import { daySky } from "@/engines/sky";
 import { actColour, duration, greeting, hm, PART, playLen, playSlots, sleepLen, SLEEP_K, workLen } from "@/domain/model";
@@ -11,11 +12,12 @@ import { TOTAL } from "@/domain/timer";
 
 const noop = () => {};
 
-/** Six short steps: welcome, your name, where you live, your day, look, done. */
+/** Seven short steps: welcome, your name, where you live, your day, look, passcode, done. */
 export function Onboarding() {
   const d = useData();
   const s = d.settings;
   const [step, setStep] = useState(0);
+  const lk = useLock();
   const { now, today } = useClock(s.location?.tz);
   const sky = useMemo(() => (s.location ? daySky(today, s.location) : null), [today, s.location]);
   const set = (patch: Partial<typeof s>) => update((x) => ({ ...x, settings: { ...x.settings, ...patch } }));
@@ -29,8 +31,8 @@ export function Onboarding() {
         <button type="button" className="icon-btn press" onClick={() => setStep(Math.max(0, step - 1))} aria-label="Back" style={{ width: 44, height: 44, borderRadius: 22, visibility: step ? "visible" : "hidden" }}>
           <svg aria-hidden="true" width="12" height="18" viewBox="0 0 12 18" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><path d="M10 2L3 9l7 7" /></svg>
         </button>
-        <div aria-label={`Step ${step + 1} of 6`} role="img" style={{ flex: 1, display: "flex", justifyContent: "center", gap: 6 }}>
-          {[0, 1, 2, 3, 4, 5].map((i) => <span key={i} style={{ height: 8, width: i === step ? 22 : 8, borderRadius: 4, background: i <= step ? "var(--accent)" : "var(--sep)", transition: "width .35s cubic-bezier(.32,.72,0,1), background-color .3s" }} />)}
+        <div aria-label={`Step ${step + 1} of 7`} role="img" style={{ flex: 1, display: "flex", justifyContent: "center", gap: 6 }}>
+          {[0, 1, 2, 3, 4, 5, 6].map((i) => <span key={i} style={{ height: 8, width: i === step ? 22 : 8, borderRadius: 4, background: i <= step ? "var(--accent)" : "var(--sep)", transition: "width .35s cubic-bezier(.32,.72,0,1), background-color .3s" }} />)}
         </div>
         <span style={{ width: 44 }} />
       </div>
@@ -88,21 +90,28 @@ export function Onboarding() {
           </>
         )}
         {step === 5 && (
+          <>
+            <h1 style={{ margin: 0, font: "700 28px/1.15 var(--title)" }}>Lock your journal</h1>
+            <p className="muted" style={{ margin: "6px 0 0", fontSize: 15 }}>A 4-digit passcode keeps your pages private. You can also do this later in Settings.</p>
+            <LockSetup onDone={() => setStep(6)} onCancel={() => setStep(6)} />
+          </>
+        )}
+        {step === 6 && (
           <div style={{ textAlign: "center", paddingTop: 40 }}>
             <svg className="pop" aria-hidden="true" width="96" height="96" viewBox="0 0 96 96"><circle cx="48" cy="48" r="46" fill="var(--accent)" /><path className="draw" pathLength={1} d="M28 50l13 13 27-29" fill="none" stroke="var(--accent-ink)" strokeWidth="7" strokeLinecap="round" strokeLinejoin="round" /></svg>
             <h1 style={{ margin: "20px 0 0", font: "700 32px/1.1 var(--title)" }}>You’re set, {s.name.trim()}</h1>
             <div className="card" style={{ margin: "20px 0 0", textAlign: "left" }}>
-              {[["Name", s.name.trim()], ["Location", s.location?.name ?? "Not set"], ["Sleep", `${hm(s.sleepStart)}–${hm(s.sleepEnd)} · ${duration(sleepLen(s))}`], ["Work", `${hm(s.sleepEnd)}–${hm(s.playStart)} · ${duration(workLen(s))}`], ["Play", `${duration(playLen(s))} · ${starts.length} beads`]].map(([k, v]) => <div key={k} className="row"><span style={{ flex: 1 }}>{k}</span><span className="muted" style={{ textAlign: "right" }}>{v}</span></div>)}
+              {[["Name", s.name.trim()], ["Passcode", lk.state === "open" ? "On" : "Off"], ["Location", s.location?.name ?? "Not set"], ["Sleep", `${hm(s.sleepStart)}–${hm(s.sleepEnd)} · ${duration(sleepLen(s))}`], ["Work", `${hm(s.sleepEnd)}–${hm(s.playStart)} · ${duration(workLen(s))}`], ["Play", `${duration(playLen(s))} · ${starts.length} beads`]].map(([k, v]) => <div key={k} className="row"><span style={{ flex: 1 }}>{k}</span><span className="muted" style={{ textAlign: "right" }}>{v}</span></div>)}
             </div>
             <p className="muted" style={{ fontSize: 15, marginTop: 16 }}>Tip: in Safari, tap Share, then Add to Home Screen, to open Calm-e like an app.</p>
           </div>
         )}
       </div>
 
-      <div style={{ position: "fixed", left: 0, right: 0, bottom: 0, padding: "40px 20px calc(env(safe-area-inset-bottom) + 24px)", background: "linear-gradient(to bottom, transparent, var(--edge) 45%)" }}>
+      <div hidden={step === 5} style={{ position: "fixed", left: 0, right: 0, bottom: 0, padding: "40px 20px calc(env(safe-area-inset-bottom) + 24px)", background: "linear-gradient(to bottom, transparent, var(--edge) 45%)" }}>
         <div style={{ maxWidth: 520, margin: "0 auto" }}>
-          <button type="button" className="big-btn press" aria-disabled={blocked} onClick={() => { if (blocked) return; if (step === 5) finish(); else setStep(step + 1); }}>
-            {step === 0 ? "Get started" : blocked ? (step === 1 ? "Type your name to continue" : "Choose a place to continue") : step === 5 ? "Open Today" : "Continue"}
+          <button type="button" className="big-btn press" aria-disabled={blocked} onClick={() => { if (blocked) return; if (step === 6) finish(); else setStep(step + 1); }}>
+            {step === 0 ? "Get started" : blocked ? (step === 1 ? "Type your name to continue" : "Choose a place to continue") : step === 6 ? "Open Today" : "Continue"}
           </button>
           {step === 2 && !s.location && <button type="button" className="text-btn" onClick={() => setStep(3)} style={{ display: "block", margin: "6px auto 0", fontSize: 15 }}>Skip for now</button>}
         </div>

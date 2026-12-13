@@ -3,7 +3,7 @@
  * so it stays right after a reload, a locked phone or a sleeping laptop.
  */
 import { createContext, useContext, useEffect, useState } from "react";
-import { getData, update } from "./store";
+import { getData, isLocked, update, useLock } from "./store";
 import { minuteIn, todayIn, type Pomodoro } from "./model";
 
 export const TOTAL = 25 * 60000;
@@ -77,6 +77,7 @@ export function logFinished(t: TimerState, endsAt: number): Pomodoro {
 export function useTimerEngine() {
   const [t, setT] = useState<TimerState>(load);
   const [now, setNow] = useState(() => Date.now());
+  const lk = useLock();
   const [ended, setEnded] = useState<{ act: string; at: number } | null>(null);
   const set = (next: TimerState) => {
     store(next);
@@ -90,13 +91,14 @@ export function useTimerEngine() {
   }, [t.endsAt]);
 
   useEffect(() => {
-    if (t.endsAt != null && now >= t.endsAt) {
+    // While the journal is locked nothing can be written; the session is logged once it opens.
+    if (t.endsAt != null && now >= t.endsAt && !isLocked()) {
       logFinished(t, t.endsAt);
       chime();
       setEnded({ act: t.act, at: Date.now() });
       set({ ...fresh(t.act, null), finishedAt: Date.now() });
     }
-  }, [now, t]);
+  }, [now, t, lk.state]);
 
   useEffect(() => {
     const onStore = (e: StorageEvent) => { if (e.key === TKEY) setT(load()); };
