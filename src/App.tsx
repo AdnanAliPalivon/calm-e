@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
-import { useData } from "@/domain/store";
+import { useData, useT } from "@/domain/store";
+import { Sheet } from "@/ui/Sheet";
+import { SettingsSheet } from "@/features/Settings";
 import { Today } from "@/features/Today";
 import { Peaks } from "@/features/Peaks";
 import { Debrief } from "@/features/Debrief";
@@ -17,6 +19,13 @@ export function App() {
   const theme = d.settings.theme;
   const [tab, setTab] = useState<Tab>(read);
   const timer = useTimerEngine();
+  const t = useT();
+  const [settings, setSettings] = useState(false);
+  useEffect(() => {
+    const on = () => setSettings(true);
+    window.addEventListener("calme:settings", on);
+    return () => window.removeEventListener("calme:settings", on);
+  }, []);
   const ended = timer.ended;
   const endedAct = ended ? d.acts.find((a) => a.id === ended.act) ?? FOCUS : null;
   const glowColour = endedAct ? (endedAct.k < 0 ? "#e3a514" : actColour(theme, endedAct.k)) : "transparent";
@@ -54,11 +63,14 @@ export function App() {
           {tab === "today" && <Today />}
           {tab === "peaks" && <Peaks />}
           {tab === "debrief" && <Debrief />}
+          <Sheet open={settings} title={t("settings")} onClose={() => setSettings(false)}>
+            <SettingsSheet />
+          </Sheet>
           <div className="edge-fade" aria-hidden="true" />
           <nav className="tabs" aria-label="Sections">
-            {([["today", "Today", <><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" strokeWidth="2" /><path d="M12 7v5l3 2" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" /></>],
-              ["peaks", "Peaks", <path d="M2 20L9 8l4 6 3-4 6 10z" fill="currentColor" />],
-              ["debrief", "Debrief", <><path d="M6 3h9l4 4v14H6z" fill="currentColor" /><path d="M9 11h7M9 15h7" stroke="var(--page)" strokeWidth="1.8" strokeLinecap="round" /></>]] as const).map(([id, label, icon]) => (
+            {([["today", t("today"), <><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" strokeWidth="2" /><path d="M12 7v5l3 2" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" /></>],
+              ["peaks", t("peaks"), <path d="M2 20L9 8l4 6 3-4 6 10z" fill="currentColor" />],
+              ["debrief", t("debrief"), <><path d="M6 3h9l4 4v14H6z" fill="currentColor" /><path d="M9 11h7M9 15h7" stroke="var(--page)" strokeWidth="1.8" strokeLinecap="round" /></>]] as const).map(([id, label, icon]) => (
               <a key={id} href={`#/${id}`} aria-current={tab === id ? "page" : undefined} className="press">
                 <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24">{icon}</svg>
                 {label}
@@ -76,7 +88,7 @@ export function App() {
             </span>
             <h2 id="fin-t">{endedAct.name} · 25 minutes done</h2>
             <p id="fin-d">Well done. Stand up, look far away, and take five.</p>
-            <button type="button" className="pill primary press" autoFocus onClick={timer.dismiss}>Take a break</button>
+            <button type="button" className="pill primary press" autoFocus onClick={timer.dismiss}>{t("takeBreak")}</button>
           </div>
         </>
       )}

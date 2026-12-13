@@ -41,10 +41,9 @@ export function Guide({ sky: s, place, now, sleep, work, play, colours: c, moon 
       <div className="guide-grid">
         {cards.map((g, i) => (
           <article key={g.key} className="guide-card rise" style={{ animationDelay: `${0.03 + i * 0.025}s` }}>
-            <svg aria-hidden="true" width="52" height="52" viewBox="0 0 52 52" style={{ flex: "none" }}>{g.art}</svg>
+            <svg aria-hidden="true" width="44" height="44" viewBox="0 0 52 52" style={{ flex: "none" }}>{g.art}</svg>
             <div style={{ minWidth: 0 }}>
-              <h3>{g.title}</h3>
-              <div className="guide-time">{g.time}</div>
+              <div className="guide-head"><h3>{g.title}</h3><span className="guide-time">{g.time}</span></div>
               <p>{g.text}</p>
             </div>
           </article>

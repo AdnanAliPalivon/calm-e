@@ -1,3 +1,4 @@
+import { WORDS, type Lang, type WordKey } from "./words";
 /**
  * Calm-e's data: the shape of what is stored on this device, its defaults,
  * and small pure helpers. Nothing here leaves the device.
@@ -78,6 +79,10 @@ export interface Settings {
   glow: boolean;
   /** draw the moon's real phase at night */
   moonPhase: boolean;
+  /** "en", or "wbl" for Wakhi */
+  lang: Lang;
+  /** your own greeting; empty greets by the time of day */
+  greet: string;
 }
 
 export type PeakView = "range" | "map" | "ascent";
@@ -97,6 +102,8 @@ export interface Data {
   todos: Todo[];
   peaks: Peak[];
   entries: Entry[];
+  /** your Wakhi words for the app's labels */
+  words: Partial<Record<WordKey, string>>;
 }
 
 export const DEFAULT_ACTS: Activity[] = [
@@ -112,7 +119,7 @@ export const FOCUS: Activity = { id: "focus", name: "Focus", k: -1 };
 export function defaults(): Data {
   return {
     v: 1,
-    settings: { name: "", location: null, sleepStart: 1350, sleepEnd: 360, playStart: 1050, playEnd: 1350, theme: "citrine", onboarded: false, peakView: "range", workBeads: false, glow: true, moonPhase: true },
+    settings: { name: "", location: null, sleepStart: 1350, sleepEnd: 360, playStart: 1050, playEnd: 1350, theme: "citrine", onboarded: false, peakView: "range", workBeads: false, glow: true, moonPhase: true, lang: "en", greet: "" },
     acts: DEFAULT_ACTS,
     plan: {},
     planLog: {},
@@ -121,6 +128,7 @@ export function defaults(): Data {
     todos: [],
     peaks: [],
     entries: [],
+    words: {},
   };
 }
 
@@ -263,6 +271,8 @@ export function sanitize(raw: unknown): Data {
   const loc = s.location;
   d.settings = {
     name: str(s.name, 40).trim(),
+    lang: s.lang === "wbl" ? "wbl" : "en",
+    greet: str(s.greet, 40).trim(),
     location: loc && typeof loc.lat === "number" && typeof loc.lon === "number" && typeof loc.tz === "string" && Math.abs(loc.lat) <= 90 && Math.abs(loc.lon) <= 180
       ? { name: str(loc.name, 120) || "My location", lat: loc.lat, lon: loc.lon, tz: loc.tz } : null,
     sleepStart: num(s.sleepStart, 0, 1439, d.settings.sleepStart),
@@ -299,6 +309,7 @@ export function sanitize(raw: unknown): Data {
   if (Array.isArray(r.todos)) d.todos = r.todos.filter((t: any) => t && typeof t.text === "string").map((t: any) => ({ id: str(t.id, 40) || uid(), text: str(t.text, 300), done: t.done === true }));
   if (Array.isArray(r.peaks)) d.peaks = r.peaks.filter((p: any) => p && typeof p.name === "string" && isDateKey(p.date)).map((p: any) => ({ id: str(p.id, 40) || uid(), name: str(p.name, 60), date: p.date, set: isDateKey(p.set) ? p.set : p.date, days: Array.isArray(p.days) ? p.days.filter(isDateKey) : [], act: typeof p.act === "string" && ids.has(p.act) ? p.act : null }));
   if (Array.isArray(r.entries)) d.entries = r.entries.filter((e: any) => e && isDateKey(e.date) && typeof e.text === "string").map((e: any) => ({ id: str(e.id, 40) || uid(), date: e.date, at: num(e.at, 0, 1e15, 0), kind: e.kind === "note" ? "note" : "journal", mood: num(e.mood, 0, 5, 0), energy: num(e.energy, 0, 5, 0), type: str(e.type, 30), title: str(e.title, 120), text: str(e.text, 20000) }));
+  if (r.words && typeof r.words === "object") for (const [k, v] of Object.entries(r.words)) if (k in WORDS && typeof v === "string" && v.trim()) d.words[k as WordKey] = v.trim().slice(0, 60);
   return d;
 }
 
@@ -338,7 +349,7 @@ export function workedDays(d: Pick<Data, "log">, p: Peak): Set<string> {
 }
 
 /** Greeting by the hour. */
-export function greeting(hour: number, name: string) {
-  const g = hour < 5 ? "Good night" : hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Good evening";
+export function greeting(hour: number, name: string, custom = "", t: (k: WordKey) => string = (k) => WORDS[k]) {
+  const g = custom.trim() || t(hour < 5 ? "night" : hour < 12 ? "morning" : hour < 17 ? "afternoon" : "evening");
   return name ? `${g}, ${name}` : g;
 }

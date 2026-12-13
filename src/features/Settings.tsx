@@ -1,6 +1,8 @@
 import { useRef, useState } from "react";
 import { replaceAll, update, useData } from "@/domain/store";
-import { actColour, defaults, hm, sanitize, THEMES, uid, type Settings, type ThemeId } from "@/domain/model";
+import { actColour, defaults, greeting, sanitize, THEMES, uid, type PeakView, type Settings, type ThemeId } from "@/domain/model";
+import { DayBudget } from "@/ui/DayBudget";
+import { LANGS, translate, WORDS, type WordKey } from "@/domain/words";
 import { PlaceSearch } from "@/ui/PlaceSearch";
 
 export function ThemeCards({ value, onPick, wide }: { value: ThemeId; onPick: (t: ThemeId) => void; wide?: boolean }) {
@@ -83,7 +85,21 @@ function Activities({ theme }: { theme: ThemeId }) {
   );
 }
 
-export function SettingsSheet({ onGuide, onEdit }: { onGuide: () => void; onEdit: () => void }) {
+/** Choose one of a few options, iOS style. */
+function Choice<T extends string>({ label, value, options, onPick }: { label: string; value: T; options: readonly (readonly [T, string, string?])[]; onPick: (v: T) => void }) {
+  return (
+    <div className="card" role="radiogroup" aria-label={label}>
+      {options.map(([v, l, note]) => (
+        <button key={v} type="button" role="radio" aria-checked={value === v} className="row press" onClick={() => onPick(v)} style={{ width: "100%", border: 0, background: "none", textAlign: "left" }}>
+          <span style={{ flex: 1 }}>{l}{note && <span className="small muted" style={{ display: "block" }}>{note}</span>}</span>
+          <span aria-hidden="true" className="radio-dot" data-on={value === v} />
+        </button>
+      ))}
+    </div>
+  );
+}
+
+export function SettingsSheet() {
   const d = useData();
   const s = d.settings;
   const [locOpen, setLocOpen] = useState(false);
@@ -119,6 +135,37 @@ export function SettingsSheet({ onGuide, onEdit }: { onGuide: () => void; onEdit
           <input className="field" aria-label="Name" value={s.name} onChange={(e) => set({ name: e.target.value.slice(0, 40) })} placeholder="What should Calm-e call you?" style={{ background: "none", textAlign: "right", padding: 0 }} />
         </label>
       </div>
+      <h3 className="section-label">Greeting</h3>
+      <Choice label="Greeting" value={s.greet ? "own" : "time"} options={[["time", "By the time of day", "Good morning, good evening…"], ["own", "In my own words"]] as const}
+        onPick={(v) => set({ greet: v === "own" ? s.greet || "Welcome back" : "" })} />
+      {s.greet !== "" && (
+        <div className="card" style={{ marginTop: 8 }}>
+          <label className="row" style={{ gap: 12 }}>
+            <span style={{ flex: "none" }}>Words</span>
+            <input className="field" aria-label="Greeting words" value={s.greet} maxLength={40} onChange={(e) => set({ greet: e.target.value.trimStart() || " " })} onBlur={(e) => set({ greet: e.target.value.trim() || "Welcome back" })} style={{ background: "none", textAlign: "right", padding: 0 }} />
+          </label>
+        </div>
+      )}
+      <p className="note" style={{ marginTop: 6 }}>Today will say: <b>{greeting(new Date().getHours(), s.name, s.greet, translate(s.lang, d.words))}</b></p>
+
+      <h3 className="section-label">Language</h3>
+      <Choice label="Language" value={s.lang} options={LANGS.map((l) => [l.id, l.native] as const)} onPick={(lang) => set({ lang })} />
+      {s.lang === "wbl" && (
+        <>
+          <p className="note" style={{ marginTop: 6 }}>Type the Wakhi for each word. Any you leave blank show in English. {Object.keys(d.words).length} of {Object.keys(WORDS).length} done.</p>
+          <div className="card" role="list" aria-label="Wakhi words">
+            {(Object.keys(WORDS) as WordKey[]).map((k) => (
+              <label key={k} role="listitem" className="row" style={{ gap: 10 }}>
+                <span className="muted" style={{ flex: "0 0 44%", fontSize: 15 }}>{WORDS[k]}</span>
+                <input className="field" lang="wbl" aria-label={`Wakhi for ${WORDS[k]}`} value={d.words[k] ?? ""} maxLength={60} placeholder="—"
+                  onChange={(e) => update((x) => { const words = { ...x.words }; if (e.target.value) words[k] = e.target.value; else delete words[k]; return { ...x, words }; })}
+                  style={{ background: "none", padding: 0, flex: 1, minWidth: 0 }} />
+              </label>
+            ))}
+          </div>
+        </>
+      )}
+
       <h3 className="section-label">Theme</h3>
       <div style={{ padding: "0 16px" }}>
         <ThemeCards value={s.theme} onPick={(theme) => update((x) => ({ ...x, settings: { ...x.settings, theme } }))} />
@@ -132,10 +179,9 @@ export function SettingsSheet({ onGuide, onEdit }: { onGuide: () => void; onEdit
         <div className={locOpen ? "fold open" : "fold"}><div><div style={{ padding: "8px 16px 12px" }}>
           <PlaceSearch value={s.location} onPick={(location) => { update((x) => ({ ...x, settings: { ...x.settings, location } })); setLocOpen(false); }} />
         </div></div></div>
-        <button type="button" className="row press" onClick={onEdit} style={{ width: "100%", border: 0, background: "none", textAlign: "left" }}>
-          <span style={{ flex: 1 }}>Sleep, work and play</span><span className="muted" style={{ fontSize: 15 }}>{hm(s.sleepEnd)} · {hm(s.playStart)} · {hm(s.sleepStart)}</span><span aria-hidden="true" style={{ color: "var(--label3)" }}>›</span>
-        </button>
-        <Switch label="Beads in work hours" note="Off: beads only in play time." on={s.workBeads} onChange={(v) => set({ workBeads: v })} />
+      </div>
+      <div className="card" style={{ marginTop: 8 }}>
+        <DayBudget s={s} theme={s.theme} onChange={(next) => update((x) => ({ ...x, settings: next }))} />
       </div>
 
       <h3 className="section-label">What beads can be for</h3>
@@ -145,10 +191,11 @@ export function SettingsSheet({ onGuide, onEdit }: { onGuide: () => void; onEdit
       <h3 className="section-label">The dial</h3>
       <div className="card">
         <Switch label="Glowing sun and moon" note="Sunrise and sunset glow as they near; the sun and moon softly pulse." on={s.glow} onChange={(v) => set({ glow: v })} />
-        <button type="button" className="row press" onClick={onGuide} style={{ width: "100%", border: 0, background: "none", textAlign: "left" }}>
-          <span style={{ flex: 1 }}>What the dial shows</span><span aria-hidden="true" style={{ color: "var(--label3)" }}>›</span>
-        </button>
       </div>
+      <p className="note" style={{ marginTop: 6 }}>Tap ? on the dial for what each part means.</p>
+
+      <h3 className="section-label">Draw my peaks as</h3>
+      <Choice label="Draw my peaks as" value={s.peakView} options={[["range", "Range", "One landscape, a trail to each summit."], ["map", "Trail map", "Contour lines and trails, like a hiking map."], ["ascent", "Ascent", "One mountain per peak; swipe between them."]] as readonly (readonly [PeakView, string, string])[]} onPick={(peakView) => set({ peakView })} />
 
       <h3 className="section-label">Your data</h3>
       <div className="card">

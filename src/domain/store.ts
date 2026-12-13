@@ -4,6 +4,7 @@
  */
 import { useSyncExternalStore } from "react";
 import { defaults, sanitize, type Data } from "./model";
+import { translate } from "./words";
 
 export const KEY = "calme:v1";
 let data: Data = load();
@@ -68,4 +69,10 @@ export function useData(): Data {
     () => data,
     () => data,
   );
+}
+
+/** The app's words in the chosen language. */
+export function useT() {
+  const d = useData();
+  return translate(d.settings.lang, d.words);
 }

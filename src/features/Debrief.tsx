@@ -1,7 +1,10 @@
-import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { useDictation } from "./dictation";
+import { useT } from "@/domain/store";
+import { PageHead } from "@/ui/PageHead";
+import { useRef, useState, type CSSProperties, type PointerEvent } from "react";
 import { update, useData } from "@/domain/store";
 import { useClock } from "@/domain/clock";
-import { addDays, dayNumber, niceDate, uid } from "@/domain/model";
+import { addDays, dayNumber, MONTHS, niceDate, uid } from "@/domain/model";
 import { Face, faceColour } from "@/ui/Face";
 import { Sheet } from "@/ui/Sheet";
 import type { DateKey } from "@/engines/types";
@@ -26,16 +29,6 @@ export function reading(m: number, e: number) {
   return "Steady. Days like this rarely get remembered. A few lines will keep it.";
 }
 
-type SR = { lang: string; continuous: boolean; interimResults: boolean; onresult: (e: any) => void; onerror: (e: any) => void; onend: () => void; start: () => void; stop: () => void; abort?: () => void };
-
-/** What a dictation session has heard so far, final and in-progress words together. */
-export function heard(results: ArrayLike<ArrayLike<{ transcript: string }> & { isFinal: boolean }>): string {
-  let t = "";
-  for (let i = 0; i < results.length; i++) t += results[i][0].transcript + " ";
-  return t.replace(/\s+/g, " ").trim();
-}
-const join = (a: string, b: string) => (a.trim() && b ? `${a.trim()} ${b}` : a.trim() || b);
-
 export function Debrief() {
   const { entries, settings } = useData();
   const { today } = useClock(settings.location?.tz);
@@ -47,36 +40,14 @@ export function Debrief() {
   const [kind, setKind] = useState("reflection");
   const [body, setBody] = useState("");
   const [title, setTitle] = useState("");
-  const [listening, setListening] = useState(false);
-  const [msg, setMsg] = useState("");
-  const rec = useRef<SR | null>(null);
-  useEffect(() => () => { try { rec.current?.stop(); } catch { /* already stopped */ } }, []);
-
-  const mic = () => {
-    if (listening) { const r = rec.current; rec.current = null; try { r?.stop(); } catch { /* */ } setListening(false); setMsg("Paused. Tap the mic to carry on."); return; }
-    const W = window as unknown as { SpeechRecognition?: new () => SR; webkitSpeechRecognition?: new () => SR };
-    const Ctor = W.SpeechRecognition ?? W.webkitSpeechRecognition;
-    if (!Ctor) { setMsg("Dictation isn’t available in this browser. Use the mic on your iPhone keyboard instead."); return; }
-    try {
-      // Each session adds to what is already written; its words show as they are heard.
-      const base = body;
-      const r = new Ctor();
-      r.lang = navigator.language || "en-US"; r.continuous = true; r.interimResults = true;
-      r.onresult = (ev) => { if (rec.current === r) setBody(join(base, heard(ev.results))); };
-      // A stopped session can report its end after a new one has started: only the current one counts.
-      r.onerror = (ev) => { if (rec.current !== r) return; rec.current = null; setListening(false); setMsg(ev?.error === "not-allowed" ? "Couldn’t hear you: the microphone is blocked. Allow it in Settings, or type instead." : "Dictation stopped. Tap the mic to try again, or type instead."); };
-      r.onend = () => { if (rec.current === r) { rec.current = null; setListening(false); } };
-      r.start(); rec.current = r; setListening(true); setMsg("Listening… speak naturally.");
-    } catch {
-      setMsg("The microphone isn’t available here. Type instead.");
-    }
-  };
+  const dict = useDictation(body, setBody);
+  const { listening } = dict;
+  const msg = dict.msg, setMsg = dict.setMsg;
 
   const save = () => {
     const text = body.trim(), head = title.trim().slice(0, 120);
     if (!text && !head && !(mood || energy)) { setMsg("Slide your mood, or write a line, first."); return; }
-    const r = rec.current; rec.current = null; setListening(false);
-    try { r?.stop(); } catch { /* */ }
+    dict.stop();
     update((d) => ({ ...d, entries: [...d.entries, { id: uid(), date: today, at: Date.now(), kind: "journal", mood, energy, type: kind, title: head, text }] }));
     setBody(""); setTitle(""); setMoodV(0); setEnergyV(0);
     setMsg("Saved. Well done for showing up for yourself today.");
@@ -95,17 +66,14 @@ export function Debrief() {
     border: x.n && !x.mood ? "2px solid var(--label3)" : x.k === today ? "2px solid var(--label2)" : 0,
   });
   const openPages = openDay ? entries.filter((e) => e.date === openDay).sort((a, b) => a.at - b.at) : [];
-  const recent = [...entries].sort((a, b) => b.at - a.at).slice(0, 6);
+  const recent = [...entries].sort((a, b) => b.at - a.at);
+  const [more, setMore] = useState(false);
+  const t = useT();
   const k = KINDS.find((x) => x[0] === kind)!;
 
   return (
     <main className="screen" aria-labelledby="debrief-title">
-      <header className="head rise">
-        <div className="grow">
-          <p className="kicker">{new Date().getHours() >= 17 ? "This evening" : "Today"} · {niceDate(today)}</p>
-          <h1 id="debrief-title" className="title">Debrief</h1>
-        </div>
-      </header>
+      <PageHead id="debrief-title" kicker={`${new Date().getHours() >= 17 ? "This evening" : "Today"} · ${niceDate(today)}`} title={t("debrief")} />
 
       {(
         <>
@@ -138,7 +106,7 @@ export function Debrief() {
             <input className="field page-title" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Heading" aria-label="Heading" maxLength={120} />
             <textarea id="page" className={listening ? "field live" : "field"} value={body} onChange={(e) => setBody(e.target.value)} readOnly={listening} aria-label={k[2]} placeholder="Write, or tap the mic and talk. Your words appear as you speak." rows={6} style={{ marginTop: 8 }} />
             <div style={{ display: "flex", alignItems: "center", gap: 10, marginTop: 10 }}>
-              <button type="button" className="icon-btn mic press" aria-pressed={listening} aria-label={listening ? "Pause dictation" : "Dictate"} onClick={mic} style={{ width: 44, height: 44, borderRadius: 22 }}>
+              <button type="button" className="icon-btn mic press" aria-pressed={listening} aria-label={listening ? "Pause dictation" : "Dictate"} onClick={dict.toggle} style={{ width: 44, height: 44, borderRadius: 22 }}>
                 <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><rect x="9" y="3" width="6" height="12" rx="3" /><path d="M5 11a7 7 0 0 0 14 0M12 18v3" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" /></svg>
               </button>
               <span style={{ flex: 1 }} />
@@ -198,24 +166,60 @@ export function Debrief() {
 
       {recent.length > 0 && (
         <>
-          <h2 className="section-label">Recent pages</h2>
-          <div className="card">
-            {recent.map((e) => (
-              <details key={e.id} className="row" style={{ display: "block" }}>
-                <summary style={{ cursor: "pointer", listStyle: "none", display: "flex", gap: 10, alignItems: "baseline" }}>
-                  {e.mood > 0 && <span aria-hidden="true" style={{ width: 10, height: 10, borderRadius: 5, background: faceColour(e.mood), flex: "none" }} />}
-                  <span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{e.title || e.text || (e.mood ? `Mood: ${MOODS[e.mood - 1]}` : "")}</span>
-                  <span className="small muted">{dayNumber(today) - dayNumber(e.date) === 0 ? "Today" : niceDate(e.date)}</span>
-                </summary>
-                {e.title && <h3 style={{ margin: "8px 0 0", font: "600 18px/1.25 var(--title)" }}>{e.title}</h3>}
-                <p style={{ whiteSpace: "pre-wrap", margin: "8px 0 4px", fontSize: 15 }}>{e.text}</p>
-                <button type="button" className="text-btn" style={{ fontSize: 13, color: "var(--label3)", minHeight: 32 }} onClick={() => update((d) => ({ ...d, entries: d.entries.filter((x) => x.id !== e.id) }))}>Delete this page</button>
-              </details>
-            ))}
+          <h2 className="section-label">{t("pages")} · {recent.length}</h2>
+          <div className="jlist" role="list" aria-label="Recent pages">
+            {recent.slice(0, 3).map((e, i) => <JCard key={e.id} e={e} today={today} i={i} onOpen={() => setOpenDay(e.date)} />)}
+            {recent.length > 3 && (
+              <>
+                {more && recent.slice(3).map((e, i) => <JCard key={e.id} e={e} today={today} i={i} onOpen={() => setOpenDay(e.date)} />)}
+                <Pull open={more} n={recent.length - 3} onChange={setMore} />
+              </>
+            )}
           </div>
         </>
       )}
     </main>
+  );
+}
+
+/** A journal page as one compact card: date tile, mood band, heading and a line of text. */
+function JCard({ e, today, i, onOpen, hidden }: { e: Entry; today: DateKey; i: number; onOpen: () => void; hidden?: boolean }) {
+  const [, m, d] = e.date.split("-").map(Number);
+  const ago = dayNumber(today) - dayNumber(e.date);
+  const c = e.mood ? faceColour(e.mood) : "var(--fill)";
+  const head = e.title || (e.text ? e.text.split(/[.!?\n]/)[0] : e.mood ? MOODS[e.mood - 1] : "A page");
+  const line = e.title ? e.text : e.text.slice(head.length).replace(/^[.!?\s]+/, "");
+  return (
+    <button type="button" role="listitem" className="jcard press rise" tabIndex={hidden ? -1 : 0} onClick={onOpen} style={{ animationDelay: `${0.03 * i}s`, ["--mood" as string]: c }}
+      aria-label={`${head}. ${ago === 0 ? "Today" : niceDate(e.date)}${e.mood ? `, mood ${MOODS[e.mood - 1].toLowerCase()}` : ""}. Open`}>
+      <span className="jdate" aria-hidden="true"><b>{d}</b><span>{MONTHS[m - 1]}</span></span>
+      <span className="jbody">
+        <span className="jtop"><span className="jkind">{KIND_NAME[e.type] ?? "Journal"}</span>{ago === 0 ? "Today" : ago === 1 ? "Yesterday" : `${ago} days ago`}</span>
+        <span className="jhead">{head}</span>
+        {line && <span className="jline">{line}</span>}
+      </span>
+      {(e.mood > 0 || e.energy > 0) && <span aria-hidden="true" className="jface"><Face mood={e.mood} energy={e.energy} size={34} /></span>}
+    </button>
+  );
+}
+
+/** A handle under the first three cards: drag it down, or tap it, to see the rest. */
+function Pull({ open, n, onChange }: { open: boolean; n: number; onChange: (v: boolean) => void }) {
+  const y0 = useRef<number | null>(null);
+  const moved = useRef(false);
+  const down = (e: PointerEvent<HTMLButtonElement>) => { y0.current = e.clientY; moved.current = false; e.currentTarget.setPointerCapture(e.pointerId); };
+  const move = (e: PointerEvent<HTMLButtonElement>) => {
+    if (y0.current == null) return;
+    const dy = e.clientY - y0.current;
+    if (dy > 24 && !open) { onChange(true); moved.current = true; y0.current = null; }
+    if (dy < -24 && open) { onChange(false); moved.current = true; y0.current = null; }
+  };
+  return (
+    <button type="button" className="pull press" aria-expanded={open} onPointerDown={down} onPointerMove={move} onPointerUp={() => (y0.current = null)}
+      onClick={() => { if (!moved.current) onChange(!open); moved.current = false; }} style={{ touchAction: "none" }}>
+      <span className="grabber" aria-hidden="true" />
+      {open ? "Show fewer" : `Pull down for ${n} more`}
+    </button>
   );
 }
 

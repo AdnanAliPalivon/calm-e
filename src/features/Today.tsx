@@ -1,14 +1,13 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Dial, type DialSlot } from "@/ui/Dial";
 import { Sheet } from "@/ui/Sheet";
-import { DayBudget } from "@/ui/DayBudget";
 import { daySky, moonClock, moonNow, sunAltitude } from "@/engines/sky";
 import { useClock } from "@/domain/clock";
-import { update, useData } from "@/domain/store";
+import { update, useData, useT } from "@/domain/store";
+import { PageHead } from "@/ui/PageHead";
 import { TOTAL, useTimer } from "@/domain/timer";
 import { actColour, beadsOn, FOCUS, greeting, hm, PART, setBead, slotAt, slotStarts, SLEEP_K, uid, type Activity, type BeadState } from "@/domain/model";
 import { Guide } from "./Guide";
-import { SettingsSheet } from "./Settings";
 import { History } from "./History";
 import { Todos } from "./Todos";
 
@@ -26,8 +25,8 @@ export function Today() {
   const sunAlt = useMemo(() => (s.location ? sunAltitude(new Date(), s.location) : null), [now, s.location]);
   const timer = useTimer();
   const [sel, setSel] = useState<number | null>(null);
-  const [editing, setEditing] = useState(false);
-  const [sheet, setSheet] = useState<null | "guide" | "settings" | "history">(null);
+  const [sheet, setSheet] = useState<null | "guide" | "history">(null);
+  const t = useT();
   const [draft, setDraft] = useState("");
 
   const acts = d.acts;
@@ -92,19 +91,10 @@ export function Today() {
 
   return (
     <main className="screen wide" aria-labelledby="today-title">
-      <header className="head rise">
-        <div className="grow">
-          <p className="kicker">{dateLine}</p>
-          <h1 id="today-title" className="title" style={{ fontSize: s.name ? 28 : undefined }}>{greeting(date.getHours(), s.name)}</h1>
-        </div>
-        <button type="button" className="pill soft press" onClick={() => { setEditing(!editing); setSel(null); }} aria-expanded={editing} style={{ height: 36, padding: "0 14px", fontSize: 15, background: editing ? "var(--accent)" : undefined, color: editing ? "var(--accent-ink)" : undefined }}>{editing ? "Done" : "Edit"}</button>
-        <button type="button" className="icon-btn press" onClick={() => setSheet("settings")} aria-label="Settings">
-          <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="12" cy="12" r="3.2" /><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1" /></svg>
-        </button>
-        <button type="button" className="icon-btn press" onClick={() => setSheet("history")} aria-label="Play history">
+      <PageHead id="today-title" kicker={dateLine} title={greeting(date.getHours(), s.name, s.greet, t)} actions={
+        <button type="button" className="icon-btn press" onClick={() => setSheet("history")} aria-label={t("history")}>
           <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M3 15V9M9 19V5M15 15v-4M21 19V8" /></svg>
-        </button>
-      </header>
+        </button>} />
 
       <div className="col">
         <section className="plate rise" style={{ animationDelay: ".06s" }} aria-label="Your day">
@@ -124,14 +114,14 @@ export function Today() {
             sel={sel}
             focus={doneToday.map((p) => ({ at: p.at, colour: colourOf(actOf(p.act)) }))}
             timer={{ left: timer.left, total: TOTAL, running: timer.running, name: tAct.name, colour: colourOf(tAct) }}
-            onPick={(m) => { setSel(sel === m ? null : m); setEditing(false); }}
+            onPick={(m) => setSel(sel === m ? null : m)}
             onToggle={toggle}
           />
           <div className="controls">
             <button type="button" className="round press" onClick={timer.reset} aria-label="Reset timer">
               <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round"><path d="M4 12a8 8 0 1 0 2.4-5.7" /><path d="M4 4v4h4" /></svg>
             </button>
-            <button type="button" className="go press" onClick={toggle}>{timer.running ? "Pause" : timer.left < TOTAL ? "Resume" : `Start ${tAct.name}`}</button>
+            <button type="button" className="go press" onClick={toggle}>{timer.running ? t("pause") : timer.left < TOTAL ? t("resume") : `${t("start")} ${tAct.name}`}</button>
           </div>
           <p className="status" aria-live="polite">{status}</p>
 
@@ -155,18 +145,11 @@ export function Today() {
             </div>
           </div>
 
-          <div className={editing ? "fold open" : "fold"}>
-            <div>
-              <div style={{ margin: "12px 12px 0", borderRadius: 16, background: "rgba(255,255,255,0.6)", color: "#142d24" }}>
-                <DayBudget s={s} theme={theme} onChange={(next) => update((x) => ({ ...x, settings: next }))} />
-              </div>
-            </div>
-          </div>
         </section>
       </div>
 
       <div className="col side">
-        <h2 className="section-label">Sessions · {nDone} done{nMissed ? ` · ${nMissed} missed` : ""} of {beads.length}</h2>
+        <h2 className="section-label">{t("sessions")} · {nDone} done{nMissed ? ` · ${nMissed} missed` : ""} of {beads.length}</h2>
         <div className="card rise" style={{ animationDelay: ".12s" }} role="list" aria-label="Today’s planned sessions">
           {beads.length === 0 && <p className="row muted" style={{ margin: 0, fontSize: 15 }}>Nothing planned yet. Slide over the beads on the ring and tap one to give it a purpose.</p>}
           {beads.map((b) => {
@@ -197,7 +180,7 @@ export function Today() {
             <div className="row"><span className="bead-time" /><span aria-hidden="true" className="bead-dot" style={{ borderColor: "var(--label3)" }} /><span style={{ flex: 1 }}>Unplanned focus</span><span className="small muted">{freeDone} done</span></div>
           )}
         </div>
-        <h2 className="section-label">To-do</h2>
+        <h2 className="section-label">{t("todo")}</h2>
         <Todos />
       </div>
 
@@ -205,10 +188,7 @@ export function Today() {
         <Guide sky={sky} place={s.location?.name ?? null} now={now} sleep={[s.sleepStart, s.sleepEnd]} work={[s.sleepEnd, s.playStart]} play={[s.playStart, s.sleepStart]}
           colours={{ ...part, act: colourOf(tAct) }} moon={moon} />
       </Sheet>
-      <Sheet open={sheet === "settings"} title="Settings" onClose={() => setSheet(null)}>
-        <SettingsSheet onGuide={() => setSheet("guide")} onEdit={() => { setSheet(null); setEditing(true); }} />
-      </Sheet>
-      <Sheet open={sheet === "history"} title="Play history" onClose={() => setSheet(null)}>
+      <Sheet open={sheet === "history"} title={t("history")} onClose={() => setSheet(null)}>
         <History today={today} theme={theme} />
       </Sheet>
     </main>
