@@ -60,8 +60,8 @@ test("peaks count the days", async ({ page }) => {
   await onboard(page);
   await page.getByRole("link", { name: "Peaks" }).click();
   await page.getByRole("button", { name: "Add a peak" }).first().click();
-  await page.getByLabel("Name").fill("Mt. Rainier");
-  await page.getByLabel("Date").fill("2027-07-11");
+  await page.getByLabel("Name", { exact: true }).fill("Mt. Rainier");
+  await page.getByLabel("Date", { exact: true }).fill("2027-07-11");
   await page.getByRole("button", { name: "Add peak" }).click();
   await expect(page.getByRole("button", { name: "Mt. Rainier. Rename" })).toBeVisible();
   await expect(page.getByText(/days to go/)).toBeVisible();
@@ -129,17 +129,109 @@ test("a finished session makes the app glow", async ({ page }) => {
 test("sleep, work and play always add up to 24 hours", async ({ page }) => {
   await onboard(page);
   await page.getByRole("button", { name: "Edit" }).click();
-  await expect(page.getByText(/= 24 h$/)).toBeVisible();
-  const bed = page.getByRole("slider", { name: "Sleep: Bedtime" });
-  await bed.focus();
-  for (let i = 0; i < 8; i++) await page.keyboard.press("ArrowRight");
-  await expect(page.getByRole("slider", { name: "Play: Bedtime" })).toHaveAttribute("aria-valuetext", (await bed.getAttribute("aria-valuetext"))!);
-  const play = page.getByRole("slider", { name: "Play: Play starts" });
-  await play.focus();
-  for (let i = 0; i < 200; i++) await page.keyboard.press("ArrowRight");
-  const sum = await page.getByRole("img", { name: /: 24 hours$/ }).getAttribute("aria-label");
-  const parts = /Sleep (.+), work (.+), play (.+): 24 hours/.exec(sum!)!.slice(1);
-  const mins = (t: string) => Number(/(\d+) h/.exec(t)?.[1] ?? 0) * 60 + Number(/(\d+) min/.exec(t)?.[1] ?? 0);
-  expect(parts.reduce((a, t) => a + mins(t), 0)).toBe(1440);
-  expect(parts[2]).toBe("30 min");
+  const sum = page.getByRole("img", { name: /: 24 hours$/ });
+  const total = async () => {
+    const parts = /Sleep (.+), work (.+), play (.+): 24 hours/.exec((await sum.getAttribute("aria-label"))!)!.slice(1);
+    const mins = (t: string) => Number(/(\d+) h/.exec(t)?.[1] ?? 0) * 60 + Number(/(\d+) min/.exec(t)?.[1] ?? 0);
+    return parts.map(mins);
+  };
+  // bedtime before midnight
+  await page.getByLabel("Sleep", { exact: true }).fill("540");
+  await expect(page.getByText("Bed 21:00 → wake 06:00")).toBeVisible();
+  expect((await total()).reduce((a, b) => a + b)).toBe(1440);
+  // work takes all it can: play keeps 30 minutes
+  await page.getByLabel("Work", { exact: true }).fill("1440");
+  expect((await total())[2]).toBe(30);
+  // wake-up moves the whole day
+  await page.getByLabel("Wake up", { exact: true }).fill("420");
+  await expect(page.getByText("Bed 22:00 → wake 07:00")).toBeVisible();
+  // work beads can be turned on right here
+  const sw = page.getByRole("switch", { name: "Beads in work time" });
+  await expect(sw).toHaveAttribute("aria-checked", "false");
+  await sw.click();
+  await expect(sw).toHaveAttribute("aria-checked", "true");
+});
+
+test("the name can be typed in Settings, letter by letter", async ({ page }) => {
+  await onboard(page);
+  await page.getByRole("button", { name: "Settings" }).click();
+  const f = page.getByLabel("Name", { exact: true });
+  await f.click();
+  await f.evaluate((i: HTMLInputElement) => i.setSelectionRange(i.value.length, i.value.length));
+  await page.keyboard.type(" Lee", { delay: 30 });
+  await expect(f).toHaveValue("Sam Lee");
+  await expect(f).toBeFocused();
+});
+
+test("dictation shows words live and survives pause and resume", async ({ page }) => {
+  await page.addInitScript(() => {
+    const w = window as any;
+    w.__recs = [];
+    w.webkitSpeechRecognition = class {
+      onresult: any; onend: any; onerror: any;
+      constructor() { w.__recs.push(this); }
+      start() {}
+      stop() { setTimeout(() => this.onend?.(), 150); }
+      abort() { setTimeout(() => this.onend?.(), 150); }
+    };
+    w.SpeechRecognition = w.webkitSpeechRecognition;
+    w.__say = (parts: [string, boolean][]) => {
+      const r = w.__recs[w.__recs.length - 1];
+      const results = parts.map(([t, f]) => Object.assign([{ transcript: t }], { isFinal: f }));
+      r.onresult({ resultIndex: 0, results });
+    };
+  });
+  await onboard(page);
+  await page.getByRole("link", { name: "Debrief" }).click();
+  const page_ = page.getByLabel(/What stood out today/);
+  await page.getByRole("button", { name: "Dictate" }).click();
+  await page.evaluate(() => (window as any).__say([["I climbed", false]]));
+  await expect(page_).toHaveValue("I climbed");
+  await page.evaluate(() => (window as any).__say([["I climbed the ridge", true]]));
+  await page.getByRole("button", { name: "Pause dictation" }).click({ force: true }); // it pulses while listening
+  await page.getByRole("button", { name: "Dictate" }).click();
+  await page.waitForTimeout(400);
+  await expect(page.getByRole("button", { name: "Pause dictation" })).toBeVisible();
+  await page.evaluate(() => (window as any).__say([["then rested", false]]));
+  await expect(page_).toHaveValue("I climbed the ridge then rested");
+});
+
+test("the moon is always on the dial, in its phase", async ({ page }) => {
+  await page.clock.install({ time: new Date("2026-12-13T20:40:00Z") }); // midday in Seattle
+  await onboard(page);
+  await expect(page.locator("svg.dial")).toHaveAttribute("aria-label", /Moon: (new|waxing crescent|first quarter|waxing gibbous|full|waning gibbous|last quarter|waning crescent), \d+% lit\./);
+});
+
+test("bead activities can be renamed, deleted and added in Settings", async ({ page }) => {
+  await onboard(page);
+  await page.getByRole("button", { name: "Settings" }).click();
+  const list = page.getByRole("list", { name: "Bead activities" });
+  await list.getByLabel("Rename Clinic").fill("Ward round");
+  await list.getByLabel("Rename Ward round").or(list.getByLabel("Rename Clinic")).press("Enter");
+  await list.getByRole("button", { name: "Delete Study" }).click();
+  await list.getByRole("button", { name: "Delete", exact: true }).click();
+  await list.getByLabel("New activity name").fill("Spanish");
+  await list.getByRole("button", { name: "Add" }).click();
+  await page.getByRole("button", { name: "Done" }).first().click();
+  await page.getByRole("button", { name: /^Open session, 19:00 to/ }).click();
+  const chips = page.getByRole("group", { name: "Activity for this session" });
+  await expect(chips.getByRole("button", { name: "Ward round" })).toBeVisible();
+  await expect(chips.getByRole("button", { name: "Spanish" })).toBeVisible();
+  await expect(chips.getByRole("button", { name: "Study" })).toHaveCount(0);
+});
+
+test("a peak's dates can be changed", async ({ page }) => {
+  await onboard(page);
+  await page.getByRole("link", { name: "Peaks" }).click();
+  await page.getByRole("button", { name: "Add a peak" }).first().click();
+  await page.getByLabel("Name", { exact: true }).fill("Spring marathon");
+  await page.getByLabel("Date", { exact: true }).fill("2031-04-20");
+  await page.getByRole("button", { name: "Add peak" }).click();
+  await page.getByRole("button", { name: /Spring marathon: 20 Apr 2031\. Change dates/ }).first().click();
+  const sheet = page.getByRole("dialog", { name: "Change dates" });
+  await sheet.getByLabel("Peak date").fill("2031-05-18");
+  await sheet.getByLabel("Start date").fill("2030-01-01");
+  await expect(sheet.getByText(/^\d+ days on the trail/)).toBeVisible();
+  await sheet.getByRole("button", { name: "Done" }).click();
+  await expect(page.getByRole("button", { name: /Spring marathon: 18 May 2031\. Change dates/ }).first()).toBeVisible();
 });

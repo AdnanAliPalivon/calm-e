@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { beadsOn, defaults, moveBoundary, playLen, playSlots, sanitize, setBead, sleepLen, slotStarts, windowSlots, workLen, workedDays, workSlots, type Data } from "@/domain/model";
-import { moonName, moonNow } from "@/engines/sky";
+import { beadsOn, defaults, setLength, setWake, moveBoundary, playLen, playSlots, sanitize, setBead, sleepLen, slotStarts, windowSlots, workLen, workedDays, workSlots, type Data } from "@/domain/model";
+import { moonClock, moonName, moonNow } from "@/engines/sky";
 
 const base = () => defaults().settings;
 const total = (s: ReturnType<typeof base>) => sleepLen(s) + workLen(s) + playLen(s);
@@ -73,5 +73,58 @@ describe("moon", () => {
     expect(moonName(45)).toBe("Waxing crescent");
     expect(moonName(90)).toBe("First quarter");
     expect(moonName(300)).toBe("Waning crescent");
+  });
+});
+
+describe("where the moon is on the dial", () => {
+  const seattle = { name: "Seattle", lat: 47.6062, lon: -122.3321, tz: "America/Los_Angeles" };
+  const gap = (a: number, b: number) => Math.min(Math.abs(a - b), 1440 - Math.abs(a - b));
+  it("a full moon sits opposite the sun", () => {
+    const at = new Date("2024-01-25T17:54:00Z"); // 09:54 in Seattle
+    expect(gap(moonClock(at, seattle, 594), (594 + 720) % 1440)).toBeLessThan(45);
+  });
+  it("a waxing crescent trails the sun, so it sets after sunset", () => {
+    const at = new Date("2024-02-12T22:00:00Z"); // 14:00 in Seattle, moon about 3 days old
+    const lag = (840 - moonClock(at, seattle, 840) + 1440) % 1440;
+    expect(lag).toBeGreaterThan(90);
+    expect(lag).toBeLessThan(300);
+  });
+  it("a new moon sits with the sun", () => {
+    const at = new Date("2024-02-09T22:59:00Z"); // 14:59 in Seattle
+    expect(gap(moonClock(at, seattle, 899), 899)).toBeLessThan(45);
+  });
+});
+
+describe("the day editor: wake-up and three lengths", () => {
+  const base = defaults().settings; // sleep 22:30–06:00, work 06:00–17:30, play 17:30–22:30
+  const total = (s: typeof base) => sleepLen(s) + workLen(s) + playLen(s);
+  it("longer sleep comes out of play, and bedtime moves earlier", () => {
+    const s = setLength(base, "sleep", 9 * 60);
+    expect([sleepLen(s), workLen(s), playLen(s), s.sleepStart, s.sleepEnd]).toEqual([540, 690, 210, 1260, 360]);
+    expect(total(s)).toBe(1440);
+  });
+  it("when play is down to 30 min, more sleep comes out of work", () => {
+    const s = setLength(base, "sleep", 14 * 60);
+    expect(playLen(s)).toBe(30);
+    expect(total(s)).toBe(1440);
+    expect(sleepLen(setLength(base, "sleep", 20 * 60))).toBe(14 * 60);
+  });
+  it("work and play trade with each other, sleep stays", () => {
+    const w = setLength(base, "work", 8 * 60);
+    expect([sleepLen(w), workLen(w), playLen(w)]).toEqual([450, 480, 510]);
+    const p = setLength(base, "play", 60);
+    expect([sleepLen(p), workLen(p), playLen(p)]).toEqual([450, 930, 60]);
+    expect(playLen(setLength(base, "play", 0))).toBe(30);
+  });
+  it("sleep can start before midnight, at midnight or after", () => {
+    for (const bed of [21 * 60, 0, 90]) {
+      const s = setWake(setLength(base, "sleep", 8 * 60), (bed + 480) % 1440);
+      expect(s.sleepStart).toBe(bed);
+      expect(total(s)).toBe(1440);
+    }
+  });
+  it("moving wake-up moves the whole day and keeps the lengths", () => {
+    const s = setWake(base, 7 * 60);
+    expect([s.sleepEnd, s.playStart, s.sleepStart, s.playEnd]).toEqual([420, 1110, 1410, 1410]);
   });
 });

@@ -27,7 +27,7 @@ export function Guide({ sky: s, place, now, sleep, work, play, colours: c, moon 
     { key: "rise", art: <EventArt rise />, title: "Sunrise", time: s?.sunrise != null ? hm(s.sunrise) : "—", text: "Gold marker with an up tick. Glows in the hour before." },
     { key: "set", art: <EventArt />, title: "Sunset", time: s?.sunset != null ? hm(s.sunset) : "—", text: "Amber marker with a down tick. Glows as it nears." },
     { key: "sun", art: <SunArt />, title: "The sun", time: "By day", text: "Moves with the time. Brighter when it’s high." },
-    { key: "moon", art: <MoonArt phase={moon?.phase ?? 135} />, title: moon ? moonName(moon.phase) : "The moon", time: moon ? `${Math.round(moon.lit * 100)}% lit tonight` : "By night", text: "Takes the sun’s place at night, in its real phase." },
+    { key: "moon", art: <MoonArt phase={moon?.phase ?? 135} />, title: moon ? moonName(moon.phase) : "The moon", time: moon ? `${Math.round(moon.lit * 100)}% lit tonight` : "By night", text: "Always on the dial, where it really is, in its real phase." },
     { key: "sleep", art: <RingArt colour={c.sleep} />, title: "Sleep", time: `${hm(sleep[0])}–${hm(sleep[1])} · ${duration(span(sleep[0], sleep[1]))}`, text: "The band on the outer ring." },
     { key: "work", art: <RingArt colour={c.work} thin />, title: "Work", time: `${hm(work[0])}–${hm(work[1])} · ${duration(span(work[0], work[1]))}`, text: "Wake-up to play. Beads here only if you turn them on." },
     { key: "beads", art: <BeadsArt colour={c.play} />, title: "Beads", time: `Play ${hm(play[0])}–${hm(play[1])}`, text: "25 min each. Faded planned, solid done, dashed red missed." },

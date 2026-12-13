@@ -26,7 +26,15 @@ export function reading(m: number, e: number) {
   return "Steady. Days like this rarely get remembered. A few lines will keep it.";
 }
 
-type SR = { lang: string; continuous: boolean; interimResults: boolean; onresult: (e: any) => void; onerror: (e: any) => void; onend: () => void; start: () => void; stop: () => void };
+type SR = { lang: string; continuous: boolean; interimResults: boolean; onresult: (e: any) => void; onerror: (e: any) => void; onend: () => void; start: () => void; stop: () => void; abort?: () => void };
+
+/** What a dictation session has heard so far, final and in-progress words together. */
+export function heard(results: ArrayLike<ArrayLike<{ transcript: string }> & { isFinal: boolean }>): string {
+  let t = "";
+  for (let i = 0; i < results.length; i++) t += results[i][0].transcript + " ";
+  return t.replace(/\s+/g, " ").trim();
+}
+const join = (a: string, b: string) => (a.trim() && b ? `${a.trim()} ${b}` : a.trim() || b);
 
 export function Debrief() {
   const { entries, settings } = useData();
@@ -38,26 +46,26 @@ export function Debrief() {
   const [openDay, setOpenDay] = useState<DateKey | null>(null);
   const [kind, setKind] = useState("reflection");
   const [body, setBody] = useState("");
+  const [title, setTitle] = useState("");
   const [listening, setListening] = useState(false);
   const [msg, setMsg] = useState("");
   const rec = useRef<SR | null>(null);
   useEffect(() => () => { try { rec.current?.stop(); } catch { /* already stopped */ } }, []);
 
   const mic = () => {
-    if (listening) { try { rec.current?.stop(); } catch { /* */ } setListening(false); setMsg(""); return; }
+    if (listening) { const r = rec.current; rec.current = null; try { r?.stop(); } catch { /* */ } setListening(false); setMsg("Paused. Tap the mic to carry on."); return; }
     const W = window as unknown as { SpeechRecognition?: new () => SR; webkitSpeechRecognition?: new () => SR };
     const Ctor = W.SpeechRecognition ?? W.webkitSpeechRecognition;
     if (!Ctor) { setMsg("Dictation isn’t available in this browser. Use the mic on your iPhone keyboard instead."); return; }
     try {
+      // Each session adds to what is already written; its words show as they are heard.
+      const base = body;
       const r = new Ctor();
-      r.lang = navigator.language || "en-US"; r.continuous = true; r.interimResults = false;
-      r.onresult = (ev) => {
-        let t = "";
-        for (let i = ev.resultIndex; i < ev.results.length; i++) if (ev.results[i].isFinal) t += ev.results[i][0].transcript;
-        if (t) setBody((b) => (b ? `${b.trim()} ` : "") + t.trim());
-      };
-      r.onerror = (ev) => { setListening(false); setMsg(ev?.error === "not-allowed" ? "Couldn’t hear you: the microphone is blocked. Allow it in Settings, or type instead." : "Dictation stopped. Tap the mic to try again, or type instead."); };
-      r.onend = () => setListening(false);
+      r.lang = navigator.language || "en-US"; r.continuous = true; r.interimResults = true;
+      r.onresult = (ev) => { if (rec.current === r) setBody(join(base, heard(ev.results))); };
+      // A stopped session can report its end after a new one has started: only the current one counts.
+      r.onerror = (ev) => { if (rec.current !== r) return; rec.current = null; setListening(false); setMsg(ev?.error === "not-allowed" ? "Couldn’t hear you: the microphone is blocked. Allow it in Settings, or type instead." : "Dictation stopped. Tap the mic to try again, or type instead."); };
+      r.onend = () => { if (rec.current === r) { rec.current = null; setListening(false); } };
       r.start(); rec.current = r; setListening(true); setMsg("Listening… speak naturally.");
     } catch {
       setMsg("The microphone isn’t available here. Type instead.");
@@ -65,11 +73,12 @@ export function Debrief() {
   };
 
   const save = () => {
-    const text = body.trim();
-    if (!text && !(mood || energy)) { setMsg("Slide your mood, or write a line, first."); return; }
-    try { rec.current?.stop(); } catch { /* */ }
-    update((d) => ({ ...d, entries: [...d.entries, { id: uid(), date: today, at: Date.now(), kind: "journal", mood, energy, type: kind, text }] }));
-    setBody(""); setMoodV(0); setEnergyV(0);
+    const text = body.trim(), head = title.trim().slice(0, 120);
+    if (!text && !head && !(mood || energy)) { setMsg("Slide your mood, or write a line, first."); return; }
+    const r = rec.current; rec.current = null; setListening(false);
+    try { r?.stop(); } catch { /* */ }
+    update((d) => ({ ...d, entries: [...d.entries, { id: uid(), date: today, at: Date.now(), kind: "journal", mood, energy, type: kind, title: head, text }] }));
+    setBody(""); setTitle(""); setMoodV(0); setEnergyV(0);
     setMsg("Saved. Well done for showing up for yourself today.");
   };
 
@@ -125,10 +134,11 @@ export function Debrief() {
             </>
           )}
           <section className="card rise" style={{ marginTop: 12, padding: 14 }}>
-            <label htmlFor="page" style={{ display: "block", font: "600 20px var(--title)", marginBottom: 8 }}>{k[2]}</label>
-            <textarea id="page" className="field" value={body} onChange={(e) => setBody(e.target.value)} placeholder="Write, or tap the mic and talk." rows={6} />
+            <p style={{ margin: "0 0 8px", font: "600 20px var(--title)" }}>{k[2]}</p>
+            <input className="field page-title" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Heading" aria-label="Heading" maxLength={120} />
+            <textarea id="page" className={listening ? "field live" : "field"} value={body} onChange={(e) => setBody(e.target.value)} readOnly={listening} aria-label={k[2]} placeholder="Write, or tap the mic and talk. Your words appear as you speak." rows={6} style={{ marginTop: 8 }} />
             <div style={{ display: "flex", alignItems: "center", gap: 10, marginTop: 10 }}>
-              <button type="button" className="icon-btn mic press" aria-pressed={listening} aria-label={listening ? "Stop dictation" : "Dictate"} onClick={mic} style={{ width: 44, height: 44, borderRadius: 22 }}>
+              <button type="button" className="icon-btn mic press" aria-pressed={listening} aria-label={listening ? "Pause dictation" : "Dictate"} onClick={mic} style={{ width: 44, height: 44, borderRadius: 22 }}>
                 <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><rect x="9" y="3" width="6" height="12" rx="3" /><path d="M5 11a7 7 0 0 0 14 0M12 18v3" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" /></svg>
               </button>
               <span style={{ flex: 1 }} />
@@ -194,9 +204,10 @@ export function Debrief() {
               <details key={e.id} className="row" style={{ display: "block" }}>
                 <summary style={{ cursor: "pointer", listStyle: "none", display: "flex", gap: 10, alignItems: "baseline" }}>
                   {e.mood > 0 && <span aria-hidden="true" style={{ width: 10, height: 10, borderRadius: 5, background: faceColour(e.mood), flex: "none" }} />}
-                  <span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{e.text || (e.mood ? `Mood: ${MOODS[e.mood - 1]}` : "")}</span>
+                  <span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{e.title || e.text || (e.mood ? `Mood: ${MOODS[e.mood - 1]}` : "")}</span>
                   <span className="small muted">{dayNumber(today) - dayNumber(e.date) === 0 ? "Today" : niceDate(e.date)}</span>
                 </summary>
+                {e.title && <h3 style={{ margin: "8px 0 0", font: "600 18px/1.25 var(--title)" }}>{e.title}</h3>}
                 <p style={{ whiteSpace: "pre-wrap", margin: "8px 0 4px", fontSize: 15 }}>{e.text}</p>
                 <button type="button" className="text-btn" style={{ fontSize: 13, color: "var(--label3)", minHeight: 32 }} onClick={() => update((d) => ({ ...d, entries: d.entries.filter((x) => x.id !== e.id) }))}>Delete this page</button>
               </details>
@@ -239,6 +250,7 @@ function Page({ e }: { e: Entry }) {
           <div className="small muted">{`${String(t.getHours()).padStart(2, "0")}:${String(t.getMinutes()).padStart(2, "0")}`}{e.mood ? ` · ${MOODS[e.mood - 1]}` : ""}{e.energy ? ` · ${ENERGY[e.energy - 1].toLowerCase()} energy` : ""}</div>
         </div>
       </div>
+      {e.title && <h3 style={{ margin: "10px 0 0", font: "600 20px/1.25 var(--title)" }}>{e.title}</h3>}
       {e.text && <p style={{ whiteSpace: "pre-wrap", margin: "10px 0 0", fontSize: 16, lineHeight: 1.45 }}>{e.text}</p>}
       <button type="button" className="text-btn" style={{ fontSize: 13, color: "var(--label3)", minHeight: 32, marginTop: 4 }} onClick={() => update((d) => ({ ...d, entries: d.entries.filter((x) => x.id !== e.id) }))}>Delete this page</button>
     </article>

@@ -11,6 +11,15 @@ export function Peaks() {
   const { peaks, settings, acts } = data;
   const [opts, setOpts] = useState(false);
   const [linkAct, setLinkAct] = useState<string | null>(null);
+  const [dating, setDating] = useState<string | null>(null);
+  const dp = peaks.find((p) => p.id === dating) ?? null;
+  const patch = (id: string, f: Partial<Peak>) => update((d) => ({ ...d, peaks: d.peaks.map((x) => (x.id === id ? { ...x, ...f } : x)) }));
+  const dateBtn = (p: Peak, big?: boolean) => (
+    <button type="button" className="date-btn press" onClick={() => setDating(p.id)} aria-label={`${p.name}: ${niceDate(p.date)}. Change dates`} style={{ fontSize: big ? 15 : 13 }}>
+      {niceDate(p.date)}
+      <svg aria-hidden="true" width="12" height="12" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><rect x="1.5" y="2.5" width="11" height="10" rx="2" /><path d="M1.5 6h11M4.5 1v3M9.5 1v3" /></svg>
+    </button>
+  );
   const theme = settings.theme, view = settings.peakView;
   const [sel, setSel] = useState<string | null>(null);
   const setView = (v: PeakView) => update((d) => ({ ...d, settings: { ...d.settings, peakView: v } }));
@@ -118,7 +127,7 @@ export function Peaks() {
                     </button>
                     <div style={{ flex: 1, minWidth: 0 }}>
                       {nameOf(p)}
-                      <div className="small muted">{niceDate(p.date)} · {g.worked} {g.worked === 1 ? "day" : "days"} worked of {g.total}</div>
+                      <div className="small muted">{dateBtn(p)} · {g.worked} {g.worked === 1 ? "day" : "days"} worked of {g.total}</div>
                       <div className="bar-track" style={{ marginTop: 6, position: "relative", overflow: "visible" }}><div className="bar-fill" style={{ width: `${Math.max(3, Math.round(g.f * 100))}%`, background: c }} /><span className="bar-now" style={{ left: `${Math.round(g.t * 100)}%` }} title="Where the calendar is" /></div>
                       <div style={{ marginTop: 8 }}>{todayBtn(p)}</div>
                     </div>
@@ -143,7 +152,7 @@ export function Peaks() {
                   <div style={{ padding: "12px 16px 10px", display: "flex", alignItems: "flex-end", gap: 12 }}>
                     <div style={{ flex: 1, minWidth: 0 }}>
                       {nameOf(p, true)}
-                      <div className="muted" style={{ fontSize: 15 }}>{niceDate(p.date)}</div>
+                      <div className="muted">{dateBtn(p, true)}</div>
                       <div className="small muted" style={{ marginTop: 2 }}>{g.worked} {g.worked === 1 ? "day" : "days"} worked · {g.left >= 0 ? `day ${g.done} of ${g.total}` : "reached"}</div>
                     </div>
                     <div style={{ textAlign: "right" }}>
@@ -163,6 +172,29 @@ export function Peaks() {
           )}
         </>
       )}
+      <Sheet open={dp != null} title="Change dates" onClose={() => setDating(null)}>
+        {dp && (
+          <div style={{ padding: "8px 16px 0" }}>
+            <p style={{ margin: "4px 4px 12px", font: "600 20px var(--title)" }}>{dp.name}</p>
+            <div className="card" style={{ margin: 0 }}>
+              <label className="row" style={{ gap: 12 }}>
+                <span style={{ flex: 1 }}>Started<span className="small muted" style={{ display: "block" }}>The foot of the trail</span></span>
+                <input className="field" type="date" aria-label="Start date" value={dp.set} max={dp.date} onChange={(e) => isDateKey(e.target.value) && e.target.value <= dp.date && patch(dp.id, { set: e.target.value as DateKey })} style={{ width: "auto" }} />
+              </label>
+              <label className="row" style={{ gap: 12 }}>
+                <span style={{ flex: 1 }}>Peak day<span className="small muted" style={{ display: "block" }}>The race, summit or trip</span></span>
+                <input className="field" type="date" aria-label="Peak date" value={dp.date} min={dp.set} onChange={(e) => isDateKey(e.target.value) && e.target.value >= dp.set && patch(dp.id, { date: e.target.value as DateKey })} style={{ width: "auto" }} />
+              </label>
+            </div>
+            <p className="small muted" style={{ margin: "10px 4px 12px" }}>{(() => { const g = goalOf(dp); return `${g.total} days on the trail · ${g.worked} worked so far.`; })()}</p>
+            <h3 className="section-label" style={{ margin: "6px 4px 8px" }}>Counts as a day of work when you finish a bead of</h3>
+            <div className="chips" role="group" aria-label="Linked activity">
+              <button type="button" className="chip press" aria-pressed={dp.act == null} onClick={() => patch(dp.id, { act: null })}>Only when I tick it</button>
+              {acts.map((a) => <button key={a.id} type="button" className="chip press" aria-pressed={dp.act === a.id} onClick={() => patch(dp.id, { act: a.id })} style={{ display: "flex", alignItems: "center", gap: 6 }}><span aria-hidden="true" style={{ width: 9, height: 9, borderRadius: 5, background: actColour(theme, a.k) }} />{a.name}</button>)}
+            </div>
+          </div>
+        )}
+      </Sheet>
       <Sheet open={opts} title="Peaks" onClose={() => setOpts(false)}>
         <div style={{ padding: "8px 16px 0" }}>
           <h3 className="section-label" style={{ margin: "6px 4px 8px" }}>Draw my peaks as</h3>

@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
 import { replaceAll, update, useData } from "@/domain/store";
-import { defaults, hm, sanitize, THEMES, type Settings, type ThemeId } from "@/domain/model";
+import { actColour, defaults, hm, sanitize, THEMES, uid, type Settings, type ThemeId } from "@/domain/model";
 import { PlaceSearch } from "@/ui/PlaceSearch";
 
 export function ThemeCards({ value, onPick, wide }: { value: ThemeId; onPick: (t: ThemeId) => void; wide?: boolean }) {
@@ -37,6 +37,52 @@ export function Switch({ label, note, on, onChange }: { label: string; note?: st
   );
 }
 
+/** The activities a bead can be for: rename, remove or add your own. */
+function Activities({ theme }: { theme: ThemeId }) {
+  const { acts } = useData();
+  const [draft, setDraft] = useState("");
+  const [gone, setGone] = useState<string | null>(null);
+  const rename = (id: string, name: string) => update((d) => ({ ...d, acts: d.acts.map((a) => (a.id === id ? { ...a, name: name.slice(0, 40) } : a)) }));
+  const tidy = (id: string, el: HTMLInputElement) => { if (!el.value.trim()) { el.value = acts.find((a) => a.id === id)?.name || "Activity"; rename(id, el.value); } else rename(id, el.value.trim()); };
+  const remove = (id: string) => {
+    update((d) => {
+      const plan = Object.fromEntries(Object.entries(d.plan).filter(([, v]) => v !== id));
+      return { ...d, acts: d.acts.filter((a) => a.id !== id), plan, peaks: d.peaks.map((p) => (p.act === id ? { ...p, act: null } : p)) };
+    });
+    setGone(null);
+  };
+  const add = () => {
+    const name = draft.trim().slice(0, 40);
+    if (!name) return;
+    update((d) => ({ ...d, acts: [...d.acts, { id: uid(), name, k: d.acts.reduce((m, a) => Math.max(m, a.k), -1) + 1 }] }));
+    setDraft("");
+  };
+  return (
+    <div className="card" role="list" aria-label="Bead activities">
+      {acts.map((a) => (
+        <div key={a.id} role="listitem" className="row" style={{ gap: 10 }}>
+          <span aria-hidden="true" style={{ width: 14, height: 14, borderRadius: 7, flex: "none", background: actColour(theme, a.k) }} />
+          <input className="field" defaultValue={a.name} aria-label={`Rename ${a.name}`} maxLength={40} onBlur={(e) => tidy(a.id, e.target)} onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()} style={{ background: "none", padding: 0, flex: 1, minWidth: 0 }} />
+          {gone === a.id ? (
+            <>
+              <button type="button" className="pill press" onClick={() => remove(a.id)} style={{ height: 34, padding: "0 12px", background: "#d0644f", color: "#fff", fontSize: 14 }}>Delete</button>
+              <button type="button" className="text-btn press" onClick={() => setGone(null)} style={{ fontSize: 14 }}>Keep</button>
+            </>
+          ) : (
+            <button type="button" className="mk press" aria-label={`Delete ${a.name}`} onClick={() => setGone(a.id)}>
+              <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 8.5h5.8l.6-8.5" /></svg>
+            </button>
+          )}
+        </div>
+      ))}
+      <div className="row" style={{ gap: 8 }}>
+        <input className="field" value={draft} onChange={(e) => setDraft(e.target.value)} onKeyDown={(e) => e.key === "Enter" && add()} placeholder="New activity, like Spanish" aria-label="New activity name" maxLength={40} style={{ flex: 1 }} />
+        <button type="button" className="pill primary press" onClick={add} style={{ height: 40 }}>Add</button>
+      </div>
+    </div>
+  );
+}
+
 export function SettingsSheet({ onGuide, onEdit }: { onGuide: () => void; onEdit: () => void }) {
   const d = useData();
   const s = d.settings;
@@ -70,7 +116,7 @@ export function SettingsSheet({ onGuide, onEdit }: { onGuide: () => void; onEdit
       <div className="card">
         <label className="row" style={{ gap: 12 }}>
           <span style={{ flex: "none" }}>Name</span>
-          <input className="field" value={s.name} onChange={(e) => set({ name: e.target.value.slice(0, 40) })} placeholder="What should Calm-e call you?" style={{ background: "none", textAlign: "right", padding: 0 }} />
+          <input className="field" aria-label="Name" value={s.name} onChange={(e) => set({ name: e.target.value.slice(0, 40) })} placeholder="What should Calm-e call you?" style={{ background: "none", textAlign: "right", padding: 0 }} />
         </label>
       </div>
       <h3 className="section-label">Theme</h3>
@@ -92,10 +138,13 @@ export function SettingsSheet({ onGuide, onEdit }: { onGuide: () => void; onEdit
         <Switch label="Beads in work hours" note="Off: beads only in play time." on={s.workBeads} onChange={(v) => set({ workBeads: v })} />
       </div>
 
+      <h3 className="section-label">What beads can be for</h3>
+      <Activities theme={s.theme} />
+      <p className="note" style={{ marginTop: 6 }}>Deleting one clears it from today’s plan. Sessions you already did stay in your history.</p>
+
       <h3 className="section-label">The dial</h3>
       <div className="card">
-        <Switch label="Glowing sun and moon" note="Sunrise and sunset glow as they near; the sun and moon breathe." on={s.glow} onChange={(v) => set({ glow: v })} />
-        <Switch label="Moon phase" note="Draw tonight’s real moon at night." on={s.moonPhase} onChange={(v) => set({ moonPhase: v })} />
+        <Switch label="Glowing sun and moon" note="Sunrise and sunset glow as they near; the sun and moon softly pulse." on={s.glow} onChange={(v) => set({ glow: v })} />
         <button type="button" className="row press" onClick={onGuide} style={{ width: "100%", border: 0, background: "none", textAlign: "left" }}>
           <span style={{ flex: 1 }}>What the dial shows</span><span aria-hidden="true" style={{ color: "var(--label3)" }}>›</span>
         </button>

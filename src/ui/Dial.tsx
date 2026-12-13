@@ -4,6 +4,7 @@
  * as beads on the outer ring, and a 25-minute stopwatch at the heart.
  * Midnight at the bottom, noon at the top, as in Polivon.
  */
+import { moonName } from "@/engines/sky";
 import { memo, useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import type { DaySky } from "@/engines/sky";
 import { sunUp } from "@/engines/sky";
@@ -29,8 +30,8 @@ export interface DialProps {
   work: { from: number; to: number; colour: string; band: boolean } | null;
   /** sunrise, sunset, sun and moon breathe with light */
   glow: boolean;
-  /** the moon's phase from the engine, when it is to be drawn */
-  moon: { phase: number; lit: number } | null;
+  /** the moon from the engine: its phase, how much is lit, and its place on the dial (minute of the day) */
+  moon: { phase: number; lit: number; m: number } | null;
   /** the sun's altitude now, from the engine (degrees) */
   sunAlt: number | null;
   slots: DialSlot[];
@@ -214,7 +215,9 @@ function DialImpl(p: DialProps) {
   const key = (fn: () => void) => (e: KeyboardEvent) => {
     if (e.key === "Enter" || e.key === " ") { e.preventDefault(); fn(); }
   };
-  const label = p.sky?.sunrise != null && p.sky.sunset != null ? `Daylight ${hm(p.sky.sunrise)} to ${hm(p.sky.sunset)}.` : p.sky ? (p.sky.polar === "night" ? "The sun stays down today." : "The sun stays up today.") : "No location set.";
+  const moonText = p.moon ? ` Moon: ${moonName(p.moon.phase).toLowerCase()}, ${Math.round(p.moon.lit * 100)}% lit.` : "";
+  const label0 = p.sky?.sunrise != null && p.sky.sunset != null ? `Daylight ${hm(p.sky.sunrise)} to ${hm(p.sky.sunset)}.` : p.sky ? (p.sky.polar === "night" ? "The sun stays down today." : "The sun stays up today.") : "No location set.";
+  const label = label0 + moonText;
   return (
     <svg ref={svg} className={probe != null ? "dial probing" : "dial"} onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onCancel} onPointerLeave={(e) => { if (e.pointerType === "mouse" && !pressed.current) setProbe(null); }} role="group" aria-label={`24-hour dial. ${label} Now ${hm(p.now)}.`} viewBox="0 0 360 360">
       <defs>
@@ -305,17 +308,22 @@ function DialImpl(p: DialProps) {
             <circle cx={orb.x} cy={orb.y} r={9} fill={core} stroke={ring} strokeWidth={2} />
           </g>
         );
-      })() : p.moon ? (
-        <g pointerEvents="none">
-          <circle cx={orb.x} cy={orb.y} r={13 + 7 * p.moon.lit} fill="url(#nightGlow)" className={p.glow ? "breathe" : undefined} style={{ opacity: 0.35 + 0.65 * p.moon.lit, animationDuration: "5s" }} />
-          <circle cx={orb.x} cy={orb.y} r={8} fill="#1d2b33" stroke="rgba(220,230,240,0.35)" strokeWidth={0.8} />
-          <path d={moonPath(orb.x, orb.y, 8, p.moon.phase)} fill="#eef1f4" />
-          <circle cx={orb.x - 2.5} cy={orb.y - 2} r={1.6} fill="#c9d0d6" opacity={0.6} />
-          <circle cx={orb.x + 2.2} cy={orb.y + 2.8} r={1.1} fill="#c9d0d6" opacity={0.5} />
-        </g>
-      ) : (
+      })() : (
         <g pointerEvents="none"><circle cx={orb.x} cy={orb.y} r={14} fill="url(#nightGlow)" className={p.glow ? "breathe" : undefined} /><circle cx={orb.x} cy={orb.y} r={4.5} fill="#ffffff" /></g>
       ))}
+      {p.moon && (() => {
+        // Always drawn, where the moon really is: on the bright day sky it shows as a pale disc.
+        const q = P(p.moon.m, 100), lit = p.moon.lit;
+        return (
+          <g pointerEvents="none" aria-hidden="true">
+            <circle cx={q.x} cy={q.y} r={12 + 6 * lit} fill="url(#nightGlow)" className={p.glow ? "breathe" : undefined} style={{ opacity: 0.3 + 0.6 * lit, animationDuration: "5s" }} />
+            <circle cx={q.x} cy={q.y} r={8.5} fill="#24343d" stroke="rgba(230,236,242,0.7)" strokeWidth={0.9} />
+            <path d={moonPath(q.x, q.y, 8.5, p.moon.phase)} fill="#f2f4f6" />
+            <circle cx={q.x - 2.6} cy={q.y - 2.1} r={1.7} fill="#c3cbd2" opacity={0.55} />
+            <circle cx={q.x + 2.3} cy={q.y + 2.9} r={1.1} fill="#c3cbd2" opacity={0.5} />
+          </g>
+        );
+      })()}
       <line x1={n1.x} y1={n1.y} x2={n2.x} y2={n2.y} stroke="#142d24" strokeWidth={2.5} strokeLinecap="round" pointerEvents="none" />
       <circle cx={n2.x} cy={n2.y} r={4} fill="#142d24" pointerEvents="none" />
       <circle cx={C} cy={C + 3} r={68} fill="rgba(20,30,25,0.22)" filter="url(#soft)" pointerEvents="none" />

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Dial, type DialSlot } from "@/ui/Dial";
 import { Sheet } from "@/ui/Sheet";
 import { DayBudget } from "@/ui/DayBudget";
-import { daySky, moonNow, sunAltitude } from "@/engines/sky";
+import { daySky, moonClock, moonNow, sunAltitude } from "@/engines/sky";
 import { useClock } from "@/domain/clock";
 import { update, useData } from "@/domain/store";
 import { TOTAL, useTimer } from "@/domain/timer";
@@ -22,7 +22,7 @@ export function Today() {
   const { now, today } = useClock(s.location?.tz);
   const sky = useMemo(() => (s.location ? daySky(today, s.location) : null), [today, s.location]);
   // The moon and the sun's height, from the engine, refreshed with the clock.
-  const moon = useMemo(() => moonNow(new Date()), [now]);
+  const moon = useMemo(() => ({ ...moonNow(new Date()), m: s.location ? moonClock(new Date(), s.location, now) : (now + 720) % 1440 }), [now, s.location]);
   const sunAlt = useMemo(() => (s.location ? sunAltitude(new Date(), s.location) : null), [now, s.location]);
   const timer = useTimer();
   const [sel, setSel] = useState<number | null>(null);
@@ -118,7 +118,7 @@ export function Today() {
             sleepColour={actColour(theme, SLEEP_K)}
             work={{ from: s.sleepEnd, to: s.playStart, colour: part.work, band: !s.workBeads }}
             glow={s.glow}
-            moon={s.moonPhase ? moon : null}
+            moon={moon}
             sunAlt={sunAlt}
             slots={slots}
             sel={sel}

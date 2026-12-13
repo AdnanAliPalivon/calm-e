@@ -1,55 +1,30 @@
 /**
- * Sleep, work and play as three bars over the same 24 hours. They share their
- * edges (wake-up ends sleep and starts work, and so on), so moving one edge
- * gives time to one part and takes it from the next. Together they are always 24 hours.
+ * Your 24 hours: when you wake, then how long you sleep, work and play.
+ * Each part is one plain slider for its length. Changing one takes the time
+ * from the next, so the three always add up to 24 hours.
  */
-import { useRef, type KeyboardEvent, type PointerEvent } from "react";
-import { duration, hm, moveBoundary, PART, playLen, playSlots, sleepLen, workLen, workSlots, type Settings, type ThemeId } from "@/domain/model";
+import type { CSSProperties, ReactNode } from "react";
+import { duration, hm, playLen, playSlots, setLength, setWake, sleepLen, workLen, workSlots, PART, type Settings, type ThemeId } from "@/domain/model";
 
-type Edge = "bed" | "wake" | "play";
-const edgeAt = (s: Settings, e: Edge) => (e === "bed" ? s.sleepStart : e === "wake" ? s.sleepEnd : s.playStart);
-const EDGE_NAME: Record<Edge, string> = { bed: "Bedtime", wake: "Wake-up", play: "Play starts" };
+type Part = "sleep" | "work" | "play";
 
-function Bar({ label, colour, from, to, len, s, onChange, note }: { label: string; colour: string; from: Edge; to: Edge; len: number; s: Settings; onChange: (s: Settings) => void; note: string }) {
-  const track = useRef<HTMLDivElement>(null);
-  const drag = useRef<Edge | null>(null);
-  const a = edgeAt(s, from), b = edgeAt(s, to);
-  const pos = (m: number, end = false) => (end && m === 0 ? 1 : m / 1440);
-  const pieces = a < b || b === 0 ? [[a, b === 0 ? 1440 : b]] : [[a, 1440], [0, b]];
-  const clockAt = (x: number) => { const r = track.current!.getBoundingClientRect(); return Math.max(0, Math.min(1, (x - r.left) / r.width)) * 1440; };
-  const set = (e: Edge, m: number) => onChange(moveBoundary(s, e, m));
-  const down = (ev: PointerEvent<HTMLDivElement>) => {
-    const m = clockAt(ev.clientX);
-    const da = Math.abs(m - a), db = Math.abs(m - (b === 0 ? 1440 : b));
-    drag.current = da <= db ? from : to;
-    ev.currentTarget.setPointerCapture(ev.pointerId);
-    set(drag.current, m);
-  };
-  const move = (ev: PointerEvent<HTMLDivElement>) => { if (drag.current) set(drag.current, clockAt(ev.clientX)); };
-  const key = (e: Edge) => (ev: KeyboardEvent) => {
-    const by = ev.key === "ArrowLeft" || ev.key === "ArrowDown" ? -15 : ev.key === "ArrowRight" || ev.key === "ArrowUp" ? 15 : 0;
-    if (!by) return;
-    ev.preventDefault();
-    set(e, edgeAt(s, e) + by);
-  };
+function Row({ label, colour, value, min, max, text, detail, onChange, children }: {
+  label: string; colour: string; value: number; min: number; max: number; text: string; detail: string; onChange: (v: number) => void; children?: ReactNode;
+}) {
+  const id = `len-${label.toLowerCase().replace(/\W/g, "")}`;
+  const pct = max > min ? ((value - min) / (max - min)) * 100 : 0;
   return (
     <div className="bud">
       <div className="bud-head">
         <span className="bud-dot" style={{ background: colour }} />
-        <span className="bud-name">{label}</span>
-        <span className="bud-time">{hm(a)}–{hm(b)}</span>
-        <span className="bud-len">{duration(len)}</span>
+        <label className="bud-name" htmlFor={id}>{label}</label>
+        <span className="bud-len">{text}</span>
       </div>
-      <div className="bud-hit" onPointerDown={down} onPointerMove={move} onPointerUp={() => (drag.current = null)} onPointerCancel={() => (drag.current = null)}>
-        <div className="bud-track" ref={track}>
-          {pieces.map(([x, y], i) => <div key={i} className="bud-fill" style={{ left: `${(x / 1440) * 100}%`, width: `${((y - x) / 1440) * 100}%`, background: colour }} />)}
-          {([[from, a, false], [to, b, true]] as const).map(([e, m, end]) => (
-            <div key={e} className="bud-thumb" role="slider" tabIndex={0} aria-label={`${label}: ${EDGE_NAME[e]}`} aria-valuemin={0} aria-valuemax={1439} aria-valuenow={m} aria-valuetext={hm(m)}
-              onKeyDown={key(e)} style={{ left: `${pos(m, end) * 100}%`, borderColor: colour }} />
-          ))}
-        </div>
-      </div>
-      <div className="bud-note">{note}</div>
+      <input id={id} type="range" className="bud-range" min={min} max={max} step={15} value={value} aria-valuetext={text}
+        onChange={(e) => onChange(Number(e.target.value))}
+        style={{ "--c": colour, "--p": `${pct}%` } as CSSProperties} />
+      <div className="bud-note">{detail}</div>
+      {children}
     </div>
   );
 }
@@ -57,17 +32,31 @@ function Bar({ label, colour, from, to, len, s, onChange, note }: { label: strin
 export function DayBudget({ s, theme, onChange }: { s: Settings; theme: ThemeId; onChange: (s: Settings) => void }) {
   const c = PART[theme], sl = sleepLen(s), wl = workLen(s), pl = playLen(s);
   const np = playSlots(s).length, nw = workSlots(s).length;
-  const seg = (len: number, colour: string, name: string) => <span title={name} style={{ flex: len, background: colour }} />;
+  const len = (p: Part) => (v: number) => onChange(setLength(s, p, v));
+  const beads = (n: number) => `${n} ${n === 1 ? "bead" : "beads"} of 25 min`;
+  // The ribbon starts at wake-up, so the day reads left to right in order.
+  const parts: [string, number, string, number][] = [["Work", wl, c.work, s.sleepEnd], ["Play", pl, c.play, s.playStart], ["Sleep", sl, c.sleep, s.sleepStart]];
   return (
     <div className="budget">
       <div className="bud-sum" role="img" aria-label={`Sleep ${duration(sl)}, work ${duration(wl)}, play ${duration(pl)}: 24 hours`}>
-        <div className="bud-ribbon">{seg(sl, c.sleep, "Sleep")}{seg(wl, c.work, "Work")}{seg(pl, c.play, "Play")}</div>
-        <div className="bud-total"><b>{duration(sl)}</b> + <b>{duration(wl)}</b> + <b>{duration(pl)}</b> = 24 h</div>
+        <div className="bud-ribbon">
+          {parts.map(([n, l, col]) => <span key={n} style={{ flex: Math.max(l, 1), background: col }}>{l >= 150 ? n : ""}</span>)}
+        </div>
+        <div className="bud-marks" aria-hidden="true">
+          {parts.map(([n, l, , at]) => <span key={n} style={{ flex: Math.max(l, 1) }}>{hm(at)}</span>)}
+          <span className="last">{hm(s.sleepEnd)}</span>
+        </div>
+        <div className="bud-total">{duration(sl)} sleep + {duration(wl)} work + {duration(pl)} play = <b>24 h</b></div>
       </div>
-      <Bar label="Sleep" colour={c.sleep} from="bed" to="wake" len={sl} s={s} onChange={onChange} note="At least 3 hours." />
-      <Bar label="Work" colour={c.work} from="wake" to="play" len={wl} s={s} onChange={onChange} note={s.workBeads ? `${nw} ${nw === 1 ? "bead" : "beads"} of 25 min` : "No beads. Turn on work beads in Settings."} />
-      <Bar label="Play" colour={c.play} from="play" to="bed" len={pl} s={s} onChange={onChange} note={`${np} ${np === 1 ? "bead" : "beads"} of 25 min`} />
-      <div className="bud-ticks" aria-hidden="true">{["00", "06", "12", "18", "24"].map((t) => <span key={t}>{t}</span>)}</div>
+
+      <Row label="Wake up" colour="#f2b84b" value={s.sleepEnd} min={0} max={1425} text={hm(s.sleepEnd)} detail="Moves your whole day; the lengths stay the same." onChange={(v) => onChange(setWake(s, v))} />
+      <Row label="Sleep" colour={c.sleep} value={sl} min={180} max={840} text={duration(sl)} detail={`Bed ${hm(s.sleepStart)} → wake ${hm(s.sleepEnd)}`} onChange={len("sleep")} />
+      <Row label="Work" colour={c.work} value={wl} min={0} max={1440 - sl - 30} text={duration(wl)} detail={`${hm(s.sleepEnd)} → ${hm(s.playStart)}${s.workBeads ? ` · ${beads(nw)}` : ""}`} onChange={len("work")}>
+        <button type="button" role="switch" aria-checked={s.workBeads} className="bud-switch switch-row press" onClick={() => onChange({ ...s, workBeads: !s.workBeads })}>
+          <span className="switch" aria-hidden="true"><span /></span>Beads in work time
+        </button>
+      </Row>
+      <Row label="Play" colour={c.play} value={pl} min={30} max={1440 - sl} text={duration(pl)} detail={`${hm(s.playStart)} → ${hm(s.sleepStart)} · ${beads(np)}`} onChange={len("play")} />
     </div>
   );
 }

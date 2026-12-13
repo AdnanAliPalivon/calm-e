@@ -4,18 +4,22 @@ import { useEffect, useRef, type ReactNode } from "react";
 export function Sheet({ open, title, onClose, children }: { open: boolean; title: string; onClose: () => void; children: ReactNode }) {
   const ref = useRef<HTMLElement>(null);
   const back = useRef<Element | null>(null);
+  // Keep the latest onClose without re-running the open effect on every render:
+  // re-running it moved focus away from whatever field was being typed in.
+  const close = useRef(onClose);
+  close.current = onClose;
   useEffect(() => {
     if (!open) return;
     back.current = document.activeElement;
-    const t = window.setTimeout(() => ref.current?.querySelector<HTMLElement>("button")?.focus(), 60);
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
+    const t = window.setTimeout(() => { if (!ref.current?.contains(document.activeElement)) ref.current?.querySelector<HTMLElement>("button")?.focus(); }, 60);
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") close.current(); };
     window.addEventListener("keydown", onKey);
     return () => {
       window.clearTimeout(t);
       window.removeEventListener("keydown", onKey);
       (back.current as HTMLElement | null)?.focus?.();
     };
-  }, [open, onClose]);
+  }, [open]);
   return (
     <>
       <div className={open ? "scrim open" : "scrim"} onClick={onClose} />

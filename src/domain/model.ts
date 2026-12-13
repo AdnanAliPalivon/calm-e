@@ -55,6 +55,8 @@ export interface Entry {
   mood: number;
   energy: number;
   type: string;
+  /** an optional heading for the page */
+  title: string;
   text: string;
 }
 
@@ -184,6 +186,38 @@ export function moveBoundary(s: Settings, which: "bed" | "wake" | "play", clock:
   return n;
 }
 
+/** Lay the day out from wake-up and the sleep and work lengths; play is what is left. */
+function layout(s: Settings, wake: number, sleep: number, work: number): Settings {
+  const w = ((wake % 1440) + 1440) % 1440;
+  const bed = (w - sleep + 1440) % 1440;
+  return { ...s, sleepEnd: w, playStart: (w + work) % 1440, sleepStart: bed, playEnd: bed };
+}
+const snap = (m: number) => Math.round(m / 15) * 15;
+const MAX_SLEEP = 14 * 60;
+
+/** Move wake-up; the whole day moves with it and keeps its lengths. */
+export function setWake(s: Settings, clock: number): Settings {
+  return layout(s, snap(clock), sleepLen(s), workLen(s));
+}
+
+/**
+ * Change one length and keep the day at 24 hours. Sleep takes from play first,
+ * then from work; work and play trade with each other. Sleep stays 3–14 hours, play at least 30 minutes.
+ */
+export function setLength(s: Settings, part: "sleep" | "work" | "play", len: number): Settings {
+  const v = snap(len);
+  let sleep = sleepLen(s), work = workLen(s);
+  if (part === "sleep") {
+    sleep = Math.max(MIN_SLEEP, Math.min(MAX_SLEEP, v));
+    work = Math.min(work, 1440 - sleep - MIN_PLAY);
+  } else if (part === "work") {
+    work = Math.max(0, Math.min(1440 - sleep - MIN_PLAY, v));
+  } else {
+    work = 1440 - sleep - Math.max(MIN_PLAY, Math.min(1440 - sleep, v));
+  }
+  return layout(s, s.sleepEnd, sleep, work);
+}
+
 export const playSlots = (s: Settings) => windowSlots(s.playStart, s.sleepStart);
 export const workSlots = (s: Settings) => (s.workBeads ? windowSlots(s.sleepEnd, s.playStart) : []);
 /** Every bead on the ring: play, and work too when it is turned on. */
@@ -264,7 +298,7 @@ export function sanitize(raw: unknown): Data {
   if (r.missed && typeof r.missed === "object") for (const [day, list] of Object.entries(r.missed)) if (isDateKey(day) && Array.isArray(list)) d.missed[day] = list.filter((x) => typeof x === "number" && x >= 0 && x < 1440);
   if (Array.isArray(r.todos)) d.todos = r.todos.filter((t: any) => t && typeof t.text === "string").map((t: any) => ({ id: str(t.id, 40) || uid(), text: str(t.text, 300), done: t.done === true }));
   if (Array.isArray(r.peaks)) d.peaks = r.peaks.filter((p: any) => p && typeof p.name === "string" && isDateKey(p.date)).map((p: any) => ({ id: str(p.id, 40) || uid(), name: str(p.name, 60), date: p.date, set: isDateKey(p.set) ? p.set : p.date, days: Array.isArray(p.days) ? p.days.filter(isDateKey) : [], act: typeof p.act === "string" && ids.has(p.act) ? p.act : null }));
-  if (Array.isArray(r.entries)) d.entries = r.entries.filter((e: any) => e && isDateKey(e.date) && typeof e.text === "string").map((e: any) => ({ id: str(e.id, 40) || uid(), date: e.date, at: num(e.at, 0, 1e15, 0), kind: e.kind === "note" ? "note" : "journal", mood: num(e.mood, 0, 5, 0), energy: num(e.energy, 0, 5, 0), type: str(e.type, 30), text: str(e.text, 20000) }));
+  if (Array.isArray(r.entries)) d.entries = r.entries.filter((e: any) => e && isDateKey(e.date) && typeof e.text === "string").map((e: any) => ({ id: str(e.id, 40) || uid(), date: e.date, at: num(e.at, 0, 1e15, 0), kind: e.kind === "note" ? "note" : "journal", mood: num(e.mood, 0, 5, 0), energy: num(e.energy, 0, 5, 0), type: str(e.type, 30), title: str(e.title, 120), text: str(e.text, 20000) }));
   return d;
 }
 
