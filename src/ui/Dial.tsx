@@ -45,6 +45,10 @@ export interface DialProps {
   onLong?: (m: number) => void;
 }
 
+/** A four-point star at (x, y): long arms r, waist w. */
+export const starPath = (x: number, y: number, r: number, w: number) =>
+  `M${x} ${y - r}Q${x + w} ${y - w} ${x + r} ${y}Q${x + w} ${y + w} ${x} ${y + r}Q${x - w} ${y + w} ${x - r} ${y}Q${x - w} ${y - w} ${x} ${y - r}Z`;
+
 /** The moon's lit part as a path, for a disc of radius r at (x, y). Phase 0 new, 180 full; waxing lit on the right. */
 export function moonPath(x: number, y: number, r: number, phase: number) {
   const p = ((phase % 360) + 360) % 360, waxing = p < 180;
@@ -320,7 +324,8 @@ function DialImpl(p: DialProps) {
           </g>
         );
       })() : p.moon ? null : (
-        <g pointerEvents="none"><circle cx={orb.x} cy={orb.y} r={14} fill="url(#nightGlow)" className={p.glow ? "breathe" : undefined} /><circle cx={orb.x} cy={orb.y} r={4.5} fill="#ffffff" /></g>
+        // At night with no moon up, "now" is a small four-point star, so it can't be taken for the moon.
+        <g pointerEvents="none" className="night-star"><circle cx={orb.x} cy={orb.y} r={9} fill="url(#nightGlow)" opacity={0.55} className={p.glow ? "breathe" : undefined} /><path d={starPath(orb.x, orb.y, 6.5, 1.6)} fill="#f4f1e6" /></g>
       ))}
       {p.moon && (() => {
         // Drawn only while it is up and the sky is dark; it rides the hand of the clock as the sun does by day.

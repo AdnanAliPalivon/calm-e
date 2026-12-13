@@ -93,3 +93,19 @@ export function moonAltitude(at: Date, p: Place): number {
 
 /** The moon is drawn only when you could see it: above the horizon while the sun is down. */
 export const moonShows = (moonAlt: number, sunAlt: number) => moonAlt > 0 && sunAlt < 0;
+
+/** The moon's last setting and next rising (or next setting while it is up), searching a day either way. */
+export function moonTimes(at: Date, p: Place): { up: boolean; set: Date | null; rise: Date | null } {
+  const o = obs(p);
+  const up = moonAltitude(at, p) > 0;
+  const next = (dir: 1 | -1) => A.SearchRiseSet(A.Body.Moon, o, dir, at, 1.5)?.date ?? null;
+  if (up) return { up, set: next(-1), rise: null };
+  // last setting before now: search forward from 36 h ago, keeping the latest one before now
+  let set: Date | null = null, from = new Date(at.getTime() - 36 * 3600000);
+  for (let i = 0; i < 3; i++) {
+    const t = A.SearchRiseSet(A.Body.Moon, o, -1, from, 1.5);
+    if (!t || t.date > at) break;
+    set = t.date; from = new Date(t.date.getTime() + 60000);
+  }
+  return { up, set, rise: next(1) };
+}

@@ -329,3 +329,4 @@ textarea.field { height: auto; min-height: 140px; padding: 12px 14px; line-heigh
 .bio-btn:disabled { opacity: .7; }
 .bio-mark { color: var(--accent-text); margin-bottom: 10px; }
 .lock-links { display: flex; gap: 28px; justify-content: center; }
+.moon-line { margin: -2px 16px 0; text-align: center; font-size: 13px; color: #4a5a51; }

@@ -2,7 +2,7 @@
  * One day's sky as minutes of the local day, for drawing the dial. All times
  * come from the astronomy engine; nothing here estimates a sun time.
  */
-import { sunDay, type Place } from "./astronomy";
+import { moonNow as moonNowA, moonTimes, sunDay, type Place } from "./astronomy";
 import { hhmmIn } from "./time";
 import type { DateKey } from "./types";
 
@@ -53,4 +53,17 @@ export function moonName(phase: number): string {
   if (p < 264) return "Waning gibbous";
   if (p < 276) return "Last quarter";
   return "Waning crescent";
+}
+
+const clock = (tz: string, d: Date | null) => {
+  const m = minutesIn(tz, d);
+  return m == null ? "—" : `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+};
+
+/** One line about the moon tonight, all from the engine: up or set, its next rise or set, its phase. */
+export function moonLine(at: Date, p: Place & { tz: string }): string {
+  const t = moonTimes(at, p), m = moonNowA(at);
+  const phase = `${moonName(m.phase).toLowerCase()}, ${Math.round(m.lit * 100)}% lit`;
+  if (t.up) return `Moon up · sets ${clock(p.tz, t.set)} · ${phase}`;
+  return `${t.set ? `Moon set ${clock(p.tz, t.set)} · ` : "Moon down · "}rises ${clock(p.tz, t.rise)} · ${phase}`;
 }

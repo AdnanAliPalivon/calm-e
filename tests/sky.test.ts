@@ -47,3 +47,15 @@ describe("places", () => {
     expect(hits[0].region).toBe("Maine");
   });
 });
+
+import { moonLine } from "@/engines/sky";
+describe("moon line", () => {
+  const skopje = { lat: 41.9981, lon: 21.4254, tz: "Europe/Skopje" };
+  it("says when the moon set and rises, and its real phase (Skopje, 22:23 on 13 Dec 2026)", () => {
+    const t = moonLine(new Date("2026-12-13T21:23:00Z"), skopje);
+    expect(t).toMatch(/^Moon set 20:01 · rises \d\d:\d\d · waxing crescent, 20% lit$/);
+  });
+  it("while it is up, says when it sets (Skopje, 18:00)", () => {
+    expect(moonLine(new Date("2026-12-13T17:00:00Z"), skopje)).toBe("Moon up · sets 20:01 · waxing crescent, 18% lit");
+  });
+});

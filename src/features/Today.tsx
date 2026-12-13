@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Dial, type DialSlot } from "@/ui/Dial";
 import { Sheet } from "@/ui/Sheet";
 import { haptic } from "@/ui/haptic";
-import { daySky, moonAltitude, moonNow, moonShows, sunAltitude } from "@/engines/sky";
+import { daySky, moonAltitude, moonLine, moonNow, moonShows, sunAltitude } from "@/engines/sky";
 import { useClock } from "@/domain/clock";
 import { update, useData, useT } from "@/domain/store";
 import { PageHead } from "@/ui/PageHead";
@@ -92,6 +92,8 @@ export function Today() {
     mark(m, act, done ? null : "done");
     setFlash(`${actOf(act).name} at ${hm(m)} ${done ? "unmarked" : "marked done"}. Hold again to undo.`);
   };
+  // After dark, one line about the moon: up or set, when it next rises or sets, its real phase.
+  const night = useMemo(() => (s.location && sunAlt != null && sunAlt < 0 ? moonLine(new Date(), s.location) : ""), [Math.floor(now / 5), s.location, sunAlt != null && sunAlt < 0]);
   const status = flash ? flash : sel != null
     ? `${slots.find((x) => x.m === sel)?.name ?? "Open"} · starts ${hm(sel)}`
     : justDone ? "Session done. Take five minutes away from the screen."
@@ -140,6 +142,7 @@ export function Today() {
             <button type="button" className="go press" onClick={toggle}>{timer.running ? t("pause") : timer.left < TOTAL ? t("resume") : `${t("start")} ${tAct.name}`}</button>
           </div>
           <p className="status" aria-live="polite">{status}</p>
+          {night && <p className="moon-line">{night}</p>}
 
           <div className={sel != null ? "fold open" : "fold"}>
             <div>
