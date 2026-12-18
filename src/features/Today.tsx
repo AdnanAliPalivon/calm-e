@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Dial, type DialSlot } from "@/ui/Dial";
+import { Dial, type Band, type DialSlot } from "@/ui/Dial";
 import { Sheet } from "@/ui/Sheet";
 import { haptic } from "@/ui/haptic";
 import { daySky, moonAltitude, moonLine, moonNow, moonShows, skyTip, sunAltitude } from "@/engines/sky";
@@ -8,7 +8,7 @@ import { update, useData, useT } from "@/domain/store";
 import { PageHead } from "@/ui/PageHead";
 import { BackupNudge } from "./BackupNudge";
 import { TOTAL, useTimer } from "@/domain/timer";
-import { actColour, beadsOn, FOCUS, greeting, hm, PART, setBead, slotAt, slotStarts, SLEEP_K, uid, type Activity, type BeadState } from "@/domain/model";
+import { actColour, beadsOn, FOCUS, greeting, hm, netLen, PART, type DayEdges, setBead, slotAt, slotStarts, SLEEP_K, uid, type Activity, type BeadState } from "@/domain/model";
 import { Guide } from "./Guide";
 import { History } from "./History";
 import { Todos } from "./Todos";
@@ -32,6 +32,8 @@ export function Today() {
   const [sheet, setSheet] = useState<null | "guide" | "history">(null);
   const t = useT();
   const [draft, setDraft] = useState("");
+  const [editing, setEditing] = useState<Band | null>(null);
+  const onDay = useCallback((e: DayEdges) => update((x) => ({ ...x, settings: { ...x.settings, ...e } })), []);
 
   const acts = d.acts;
   const actOf = useCallback((id: string | undefined): Activity => acts.find((a) => a.id === id) ?? FOCUS, [acts]);
@@ -94,7 +96,8 @@ export function Today() {
   };
   // After dark, one line about the moon: up or set, when it next rises or sets, its real phase.
   const night = useMemo(() => (s.location && sunAlt != null && sunAlt < 0 ? moonLine(new Date(), s.location) : ""), [Math.floor(now / 5), s.location, sunAlt != null && sunAlt < 0]);
-  const status = flash ? flash : sel != null
+  const status = editing ? `Drag an end of ${editing} to stretch it, or its middle to move it. Tap the band to cut a break; tap a break to close it. Tap off the ring when done.`
+    : flash ? flash : sel != null
     ? `${slots.find((x) => x.m === sel)?.name ?? "Open"} · starts ${hm(sel)}`
     : justDone ? "Session done. Take five minutes away from the screen."
     : !s.location ? "Add your location in Settings to see your sky."
@@ -123,6 +126,7 @@ export function Today() {
             sleepStart={s.sleepStart}
             sleepEnd={s.sleepEnd}
             sleepColour={actColour(theme, SLEEP_K)}
+            breaks={s.breaks}
             work={{ from: s.sleepEnd, to: s.playStart, colour: part.work, band: !s.workBeads }}
             glow={s.glow}
             moon={moonUp ? moon : null}
@@ -134,6 +138,8 @@ export function Today() {
             onPick={(m) => setSel(sel === m ? null : m)}
             onToggle={toggle}
             onLong={hold}
+            onDay={onDay}
+            onEdit={setEditing}
             tip={s.location ? (k) => skyTip(k, new Date(), s.location!) : undefined}
           />
           <div className="controls">
@@ -205,7 +211,7 @@ export function Today() {
       </div>
 
       <Sheet open={sheet === "guide"} title="The dial" onClose={() => setSheet(null)}>
-        <Guide sky={sky} place={s.location?.name ?? null} now={now} sleep={[s.sleepStart, s.sleepEnd]} work={[s.sleepEnd, s.playStart]} play={[s.playStart, s.sleepStart]}
+        <Guide sky={sky} place={s.location?.name ?? null} now={now} sleep={[s.sleepStart, s.sleepEnd]} work={[s.sleepEnd, s.playStart]} play={[s.playStart, s.sleepStart]} net={{ sleep: netLen(s, "sleep"), work: netLen(s, "work") }}
           colours={{ ...part, act: colourOf(tAct) }} moon={moon} />
       </Sheet>
       <Sheet open={sheet === "history"} title={t("history")} onClose={() => setSheet(null)}>

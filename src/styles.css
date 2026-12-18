@@ -78,6 +78,17 @@ textarea.field { height: auto; min-height: 140px; padding: 12px 14px; line-heigh
 .dial .centre { cursor: pointer; outline: none; }
 .dial .bead { cursor: pointer; }
 .dial .bead:focus-visible, .dial .centre:focus-visible circle { stroke: var(--accent); stroke-width: 3; }
+.dial .band { transition: opacity .2s; }
+.dial .band.dim, .dial.editing .bead { opacity: .3; }
+.dial.editing .bead { pointer-events: none; }
+.dial .band.lifted { animation: lift .22s ease-out; transform-origin: 180px 180px; }
+@keyframes lift { from { transform: scale(.985); opacity: .7; } }
+.dial .band [role=button] { cursor: pointer; outline: none; }
+.dial .band [role=button]:focus-visible { filter: drop-shadow(0 0 3px var(--accent)); }
+.dial .band .gap:focus-visible { stroke-width: 4; stroke-opacity: 1; }
+.dial .handle { cursor: grab; outline: none; }
+.dial .handle:focus-visible circle { stroke: var(--accent); stroke-width: 4; }
+@media (prefers-reduced-motion: reduce) { .dial .band.lifted { animation: none; } }
 .controls { display: flex; justify-content: center; align-items: center; gap: 12px; margin-top: 4px; }
 .controls .round { width: 44px; height: 44px; border-radius: 22px; border: 0; background: rgba(20,45,36,0.08); color: #142d24; display: grid; place-items: center; }
 .controls .go { height: 44px; padding: 0 24px; border-radius: 22px; border: 0; background: #142d24; color: #f6f3ea; font-size: 17px; font-weight: 600; }

@@ -11,6 +11,8 @@ export interface GuideProps {
   place: string | null;
   now: number;
   sleep: [number, number];
+  /** sleep and work time left after their breaks, if any are cut */
+  net?: { sleep: number; work: number };
   work: [number, number];
   play: [number, number];
   colours: { sleep: string; work: string; play: string; act: string };
@@ -18,14 +20,14 @@ export interface GuideProps {
 }
 
 /** What each part of the dial means, as small illustrated cards, with today's times from the engine. */
-export function Guide({ sky: s, place, now, sleep, work, play, colours: c, moon }: GuideProps) {
+export function Guide({ sky: s, place, now, sleep, work, play, colours: c, moon, net }: GuideProps) {
   const cards: { key: string; art: ReactElement; title: string; time: string; text: string }[] = [
     { key: "now", art: <NowArt />, title: "Now", time: hm(now), text: "The dark line crosses both rings." },
     { key: "timer", art: <TimerArt colour={c.act} />, title: "Timer", time: "25 minutes", text: "Tap the centre to start or pause. The hand counts it down." },
     { key: "beads", art: <BeadsArt colour={c.play} />, title: "Beads", time: `Play ${hm(play[0])}–${hm(play[1])}`, text: "25 min each. Faded planned, solid done, dashed red missed." },
     { key: "done", art: <RingArt colour={c.act} inner />, title: "Done ring", time: "Today", text: "Each finished session, at the time you did it." },
-    { key: "sleep", art: <RingArt colour={c.sleep} />, title: "Sleep", time: `${hm(sleep[0])}–${hm(sleep[1])} · ${duration(span(sleep[0], sleep[1]))}`, text: "The band on the outer ring." },
-    { key: "work", art: <RingArt colour={c.work} thin />, title: "Work", time: `${hm(work[0])}–${hm(work[1])} · ${duration(span(work[0], work[1]))}`, text: "Wake-up to play. Beads here only if you turn them on." },
+    { key: "sleep", art: <RingArt colour={c.sleep} />, title: "Sleep", time: `${hm(sleep[0])}–${hm(sleep[1])} · ${duration(net?.sleep ?? span(sleep[0], sleep[1]))}`, text: "The band on the outer ring. Hold it, then drag an end to stretch it or the middle to move it. Tap it to cut a break; tap a break to close it." },
+    { key: "work", art: <RingArt colour={c.work} thin />, title: "Work", time: `${hm(work[0])}–${hm(work[1])} · ${duration(net?.work ?? span(work[0], work[1]))}`, text: "Wake-up to play. Hold it to stretch, move or cut it, as with sleep. A break in work gets beads; all of work only if you turn them on." },
     { key: "sun", art: <SunArt />, title: "The sun", time: "By day", text: "Moves with the time. Brighter when it’s high." },
     { key: "moon", art: <MoonArt phase={moon?.phase ?? 135} />, title: moon ? moonName(moon.phase) : "The moon", time: moon ? `${Math.round(moon.lit * 100)}% lit tonight` : "By night", text: "Rides the clock hand while it’s up and the sky is dark, in its real phase." },
     { key: "rise", art: <EventArt rise />, title: "Sunrise", time: s?.sunrise != null ? hm(s.sunrise) : "—", text: "Gold marker with an up tick. Glows in the hour before." },

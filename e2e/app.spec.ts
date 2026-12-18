@@ -571,3 +571,96 @@ test.describe("tap a sky mark on the dial", () => {
     await expect(page.getByRole("group", { name: "Activity for this session" })).toBeVisible();
   });
 });
+
+test.describe("the sleep and work bands are adjusted on the dial itself", () => {
+  /** Screen point on the Today dial for a minute of the day at radius r (dial units; the bands sit at 160). */
+  const at = async (page: Page, minute: number, r = 160) => {
+    const b = (await page.getByRole("group", { name: /^24-hour dial/ }).first().boundingBox())!;
+    const k = b.width / 360, t = (minute / 1440 + 0.5) * Math.PI * 2;
+    return { x: b.x + (180 + r * Math.sin(t)) * k, y: b.y + (180 - r * Math.cos(t)) * k };
+  };
+  const drag = async (page: Page, from: number, to: number, hold = 0) => {
+    const a = await at(page, from);
+    await page.mouse.move(a.x, a.y);
+    await page.mouse.down();
+    if (hold) await page.waitForTimeout(hold);
+    for (let i = 1; i <= 8; i++) { const p = await at(page, from + ((to - from) * i) / 8); await page.mouse.move(p.x, p.y); }
+    await page.mouse.up();
+  };
+
+  test("hold sleep, stretch it from wake-up, move it whole, and Settings agrees", async ({ page }, info) => {
+    test.skip(info.project.name !== "desktop", "mouse hold");
+    await onboard(page);
+    const sleep = page.getByRole("button", { name: /^Sleep \d\d:\d\d to \d\d:\d\d/ });
+    await expect(sleep).toHaveAccessibleName(/^Sleep 22:30 to 06:00, 7 h 30 min\. Press to adjust\./);
+    // hold the band at 02:00: it lifts and shows its two ends
+    const p = await at(page, 120);
+    await page.mouse.move(p.x, p.y); await page.mouse.down(); await page.waitForTimeout(700); await page.mouse.up();
+    await expect(page.getByRole("slider", { name: "Wake-up" })).toHaveAttribute("aria-valuetext", "06:00");
+    await expect(page.getByText(/Drag an end of sleep to stretch it/)).toBeVisible();
+    // stretch: wake-up from 06:00 to 07:00
+    await drag(page, 360, 420);
+    await expect(page.getByRole("slider", { name: "Wake-up" })).toHaveAttribute("aria-valuetext", "07:00");
+    await expect(page.getByRole("slider", { name: "Bedtime" })).toHaveAttribute("aria-valuetext", "22:30");
+    // move the whole band an hour later from its middle
+    await drag(page, 165, 225);
+    await expect(page.getByRole("slider", { name: "Bedtime" })).toHaveAttribute("aria-valuetext", "23:30");
+    await expect(page.getByRole("slider", { name: "Wake-up" })).toHaveAttribute("aria-valuetext", "08:00");
+    // a tap off the ring puts it down, and does not start the timer
+    await page.getByRole("button", { name: /timer, 25 min left\. Start\./ }).click();
+    await expect(page.getByRole("slider", { name: "Wake-up" })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: /timer, 25 min left\. Start\./ })).toBeVisible();
+    await page.reload();
+    await expect(sleep).toHaveAccessibleName(/^Sleep 23:30 to 08:00, 8 h 30 min/);
+    await settings(page, "Your day");
+    await expect(page.getByText("Bed 23:30 → wake 08:00")).toBeVisible();
+  });
+
+  test("tap the lifted work band to cut a break, widen it, get beads in it, then close it", async ({ page }, info) => {
+    test.skip(info.project.name !== "desktop", "mouse hold");
+    await onboard(page);
+    const tap = async (m: number) => { const q = await at(page, m); await page.mouse.click(q.x, q.y); };
+    const lift = async (m: number) => { const q = await at(page, m); await page.mouse.move(q.x, q.y); await page.mouse.down(); await page.waitForTimeout(700); await page.mouse.up(); };
+    await lift(720);
+    await expect(page.getByRole("slider", { name: "Work ends" })).toHaveAttribute("aria-valuetext", "17:30");
+    await expect(page.getByRole("slider", { name: /^Break/ })).toHaveCount(0); // lifting doesn't cut
+    await tap(720);
+    await expect(page.getByRole("slider", { name: "Break 1 starts" })).toHaveAttribute("aria-valuetext", "11:30");
+    await expect(page.getByRole("slider", { name: "Break 1 ends" })).toHaveAttribute("aria-valuetext", "12:30");
+    await expect(page.getByRole("button", { name: /^Work 06:00 to 17:30, 10 h 30 min with 1 break\./ })).toBeVisible();
+    // widen it by its end, to 13:30
+    await drag(page, 750, 810);
+    await expect(page.getByRole("slider", { name: "Break 1 ends" })).toHaveAttribute("aria-valuetext", "13:30");
+    // put the band down: the break has beads now
+    await page.getByRole("button", { name: /timer, 25 min left\. Start\./ }).click();
+    await expect(page.getByRole("button", { name: /^Open session, 11:30 to/ })).toBeVisible();
+    await expect(page.getByRole("button", { name: /^Open session, 13:00 to/ })).toBeVisible();
+    await page.reload();
+    await expect(page.getByRole("button", { name: /^Work 06:00 to 17:30, 9 h 30 min with 1 break/ })).toBeVisible();
+    // lift it again, by the band, and tap the middle of the break to close it
+    await lift(540);
+    await tap(750);
+    await expect(page.getByRole("slider", { name: /^Break/ })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: /^Work 06:00 to 17:30, 11 h 30 min\./ })).toBeVisible();
+  });
+
+  test("work moves with the keyboard too, and the day stays 24 hours", async ({ page }) => {
+    await onboard(page);
+    const work = page.getByRole("button", { name: /^Work \d\d:\d\d to \d\d:\d\d/ });
+    const before = (await work.getAttribute("aria-label"))!;
+    await work.focus();
+    await page.keyboard.press("Enter");
+    await page.keyboard.press("ArrowRight");
+    await page.keyboard.press("ArrowRight");
+    const [, from, to] = /^Work (\d\d:\d\d) to (\d\d:\d\d)/.exec(before)!;
+    const later = (t: string) => { const m = Number(t.slice(0, 2)) * 60 + Number(t.slice(3)) + 30; return `${String(Math.floor(m / 60) % 24).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`; };
+    await expect(page.getByRole("button", { name: new RegExp(`^Work ${later(from)} to ${later(to)}`) })).toBeVisible();
+    await page.getByRole("slider", { name: "Work ends" }).focus();
+    await page.keyboard.press("ArrowLeft");
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("slider", { name: "Work ends" })).toHaveCount(0);
+    await settings(page, "Your day");
+    const sum = (await page.getByRole("img", { name: /: 24 hours$/ }).getAttribute("aria-label"))!;
+    expect(sum).toMatch(/Sleep .+, work .+, play .+: 24 hours/);
+  });
+});

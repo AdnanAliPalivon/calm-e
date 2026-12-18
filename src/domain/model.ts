@@ -61,6 +61,10 @@ export interface Entry {
   text: string;
 }
 
+/** A gap in a band, from and to as minutes of the day. */
+export interface Gap { from: number; to: number }
+export interface Breaks { sleep: Gap[]; work: Gap[] }
+
 export interface Settings {
   /** what Calm-e calls you */
   name: string;
@@ -69,6 +73,8 @@ export interface Settings {
   sleepEnd: number;
   playStart: number;
   playEnd: number;
+  /** gaps cut into the sleep band (awake) and the work band (free, with beads) */
+  breaks: Breaks;
   theme: ThemeId;
   onboarded: boolean;
   /** how Peaks draws your goals */
@@ -121,7 +127,7 @@ export const FOCUS: Activity = { id: "focus", name: "Focus", k: -1 };
 export function defaults(): Data {
   return {
     v: 1,
-    settings: { name: "", location: null, sleepStart: 1350, sleepEnd: 360, playStart: 1050, playEnd: 1350, theme: "citrine", onboarded: false, peakView: "range", workBeads: false, glow: true, moonPhase: true, lang: "en", greetOwn: false, greet: "" },
+    settings: { name: "", location: null, sleepStart: 1350, sleepEnd: 360, playStart: 1050, playEnd: 1350, breaks: { sleep: [], work: [] }, theme: "citrine", onboarded: false, peakView: "range", workBeads: false, glow: true, moonPhase: true, lang: "en", greetOwn: false, greet: "" },
     acts: DEFAULT_ACTS,
     plan: {},
     planLog: {},
@@ -174,9 +180,11 @@ export function windowSlots(a: number, b: number): number[] {
 }
 
 /** The day is three parts that always make 24 hours: sleep (bed → wake), work (wake → play), play (→ bed). */
-export const sleepLen = (s: Settings) => span(s.sleepStart, s.sleepEnd);
-export const workLen = (s: Settings) => span(s.sleepEnd, s.playStart);
-export const playLen = (s: Settings) => span(s.playStart, s.sleepStart);
+/** The three boundaries of the day (playEnd is always bedtime). */
+export type DayEdges = Pick<Settings, "sleepStart" | "sleepEnd" | "playStart" | "playEnd" | "breaks">;
+export const sleepLen = (s: DayEdges) => span(s.sleepStart, s.sleepEnd);
+export const workLen = (s: DayEdges) => span(s.sleepEnd, s.playStart);
+export const playLen = (s: DayEdges) => span(s.playStart, s.sleepStart);
 export const MIN_SLEEP = 180, MIN_PLAY = 30;
 
 const clampArc = (lo: number, len: number, x: number) => {
@@ -193,21 +201,23 @@ export function moveBoundary(s: Settings, which: "bed" | "wake" | "play", clock:
   if (which === "wake") n.sleepEnd = clampArc((s.sleepStart + MIN_SLEEP) % 1440, span(s.sleepStart, s.playStart) - MIN_SLEEP, c);
   if (which === "play") n.playStart = clampArc(s.sleepEnd, span(s.sleepEnd, s.sleepStart) - MIN_PLAY, c);
   n.playEnd = n.sleepStart;
-  return n;
+  return fitBreaks(n);
 }
 
 /** Lay the day out from wake-up and the sleep and work lengths; play is what is left. */
 function layout(s: Settings, wake: number, sleep: number, work: number): Settings {
   const w = ((wake % 1440) + 1440) % 1440;
   const bed = (w - sleep + 1440) % 1440;
-  return { ...s, sleepEnd: w, playStart: (w + work) % 1440, sleepStart: bed, playEnd: bed };
+  return fitBreaks({ ...s, sleepEnd: w, playStart: (w + work) % 1440, sleepStart: bed, playEnd: bed });
 }
 const snap = (m: number) => Math.round(m / 15) * 15;
 const MAX_SLEEP = 14 * 60;
 
 /** Move wake-up; the whole day moves with it and keeps its lengths. */
 export function setWake(s: Settings, clock: number): Settings {
-  return layout(s, snap(clock), sleepLen(s), workLen(s));
+  const w = snap(clock), d = w - s.sleepEnd;
+  const shift = (g: Gap) => ({ from: wrap(g.from + d), to: wrap(g.to + d) });
+  return layout({ ...s, breaks: { sleep: s.breaks.sleep.map(shift), work: s.breaks.work.map(shift) } }, w, sleepLen(s), workLen(s));
 }
 
 /**
@@ -228,11 +238,107 @@ export function setLength(s: Settings, part: "sleep" | "work" | "play", len: num
   return layout(s, s.sleepEnd, sleep, work);
 }
 
+/**
+ * Drag the sleep or work band on the dial by `delta` minutes (from where the drag began):
+ * by one end to stretch or shrink it, or whole to move it. The parts next to it give or take
+ * the time; the drag stops where sleep would leave 3–14 hours, play under 30 minutes or work below none.
+ */
+export function dragBand<T extends DayEdges>(s: T, part: "sleep" | "work", grip: "start" | "end" | "move", delta: number): T {
+  const sleep = sleepLen(s), work = workLen(s), play = playLen(s);
+  const toMin = -(netLen(s, "sleep") - MIN_SLEEP), toMax = MAX_SLEEP - sleep; // how far wake may move, by sleep alone
+  // [earliest, latest] for each grip, and which boundaries it moves
+  const [lo, hi, bed, wake, pl] =
+    part === "sleep" && grip === "start" ? [Math.max(-(play - MIN_PLAY), -toMax), -toMin, 1, 0, 0]
+    : part === "sleep" && grip === "move" ? [-(play - MIN_PLAY), work, 1, 1, 0]
+    : part === "work" && grip === "end" ? [-work, play - MIN_PLAY, 0, 0, 1]
+    : part === "work" && grip === "move" ? [toMin, Math.min(play - MIN_PLAY, toMax), 0, 1, 1]
+    : [toMin, Math.min(work, toMax), 0, 1, 0]; // sleep's end and work's start are both wake-up
+  const d = Math.max(Math.min(0, lo), Math.min(Math.max(0, hi), snap(delta)));
+  const at = (m: number, on: number) => (((m + on * d) % 1440) + 1440) % 1440;
+  const sleepStart = at(s.sleepStart, bed);
+  // a band moved whole takes its breaks along
+  const ride = (gs: Gap[], on: boolean) => (on ? gs.map((g) => ({ from: at(g.from, 1), to: at(g.to, 1) })) : gs);
+  const breaks = { sleep: ride(s.breaks.sleep, grip === "move" && part === "sleep"), work: ride(s.breaks.work, grip === "move" && part === "work") };
+  return fitBreaks({ ...s, sleepStart, sleepEnd: at(s.sleepEnd, wake), playStart: at(s.playStart, pl), playEnd: sleepStart, breaks });
+}
+
+/* ---- Breaks: gaps cut into a band. Each keeps at least 15 minutes of band on both sides. ---- */
+
+const EDGE = 15;
+const wrap = (m: number) => ((m % 1440) + 1440) % 1440;
+export type Part = "sleep" | "work";
+export const bandOf = (s: DayEdges, part: Part): [number, number] => (part === "sleep" ? [s.sleepStart, s.sleepEnd] : [s.sleepEnd, s.playStart]);
+/** A band's breaks as [start, end] minutes from the band's start (a break just before it counts as negative). */
+function offsets(s: DayEdges, part: Part): [number, number][] {
+  const [a, b] = bandOf(s, part), len = span(a, b);
+  return s.breaks[part].map((g) => { let o = span(a, g.from); if (o >= len) o -= 1440; return [o, o + span(g.from, g.to)]; });
+}
+const withOffsets = <T extends DayEdges>(s: T, part: Part, offs: [number, number][]): T => {
+  const a = bandOf(s, part)[0];
+  return fitBreaks({ ...s, breaks: { ...s.breaks, [part]: offs.map(([x, y]) => ({ from: wrap(a + x), to: wrap(a + y) })) } });
+};
+const widths = (offs: [number, number][]) => offs.reduce((t, [x, y]) => t + y - x, 0);
+
+/** Time in a band that isn't a break: the sleep you get, or the work you do. */
+export const netLen = (s: DayEdges, part: Part) => span(...bandOf(s, part)) - widths(offsets(s, part));
+
+/** Trim breaks to fit their band, join ones too close, drop ones too small; sleep keeps 3 hours. */
+export function fitBreaks<T extends DayEdges>(s: T): T {
+  const out: Breaks = { sleep: [], work: [] };
+  for (const part of ["sleep", "work"] as const) {
+    const [a, b] = bandOf(s, part), len = span(a, b);
+    const offs = offsets(s, part).map(([x, y]): [number, number] => [Math.max(x, EDGE), Math.min(y, len - EDGE)])
+      .filter(([x, y]) => y - x >= EDGE).sort((p, q) => p[0] - q[0]);
+    const keep: [number, number][] = [];
+    for (const g of offs) { const last = keep[keep.length - 1]; if (last && g[0] - last[1] < EDGE) last[1] = Math.max(last[1], g[1]); else keep.push([...g]); }
+    if (part === "sleep") while (keep.length && len - widths(keep) < MIN_SLEEP) keep.pop();
+    out[part] = keep.map(([x, y]) => ({ from: wrap(a + x), to: wrap(a + y) }));
+  }
+  return { ...s, breaks: out };
+}
+
+/** Cut a band where you tap: an hour's break (less if the piece is short), or nothing if there's no room. */
+export function cutBand<T extends DayEdges>(s: T, part: Part, at: number): T {
+  const [a, b] = bandOf(s, part), len = span(a, b), o = span(a, wrap(at));
+  if (o >= len) return s;
+  const offs = offsets(s, part);
+  if (offs.some(([x, y]) => o >= x && o < y)) return s;
+  const p0 = Math.max(0, ...offs.filter(([, y]) => y <= o).map(([, y]) => y));
+  const p1 = Math.min(len, ...offs.filter(([x]) => x > o).map(([x]) => x));
+  const lo = p0 + EDGE, hi = p1 - EDGE;
+  let w = Math.min(60, hi - lo);
+  if (part === "sleep") w = Math.min(w, len - widths(offs) - MIN_SLEEP);
+  w = Math.floor(w / EDGE) * EDGE;
+  if (w < EDGE) return s;
+  const x = Math.max(lo, Math.min(hi - w, snap(a + o - w / 2) - a));
+  return withOffsets(s, part, [...offs, [x, x + w]]);
+}
+
+/** Drag break i by an end or by its middle. Closed all the way, it's gone and the band is whole there again. */
+export function dragBreak<T extends DayEdges>(s: T, part: Part, i: number, grip: "start" | "end" | "move", delta: number): T {
+  const offs = offsets(s, part), g = offs[i];
+  if (!g) return s;
+  const len = span(...bandOf(s, part)), [x, y] = g, d = snap(delta);
+  const lo = (i ? offs[i - 1][1] : 0) + EDGE, hi = (i < offs.length - 1 ? offs[i + 1][0] : len) - EDGE;
+  const spare = part === "sleep" ? len - widths(offs) - MIN_SLEEP : Infinity; // how much wider it may get
+  let nx = x, ny = y;
+  if (grip === "start") nx = Math.max(lo, x - spare, Math.min(y, x + d));
+  else if (grip === "end") ny = Math.min(hi, y + spare, Math.max(x, y + d));
+  else { const dd = Math.max(lo - x, Math.min(hi - y, d)); nx = x + dd; ny = y + dd; }
+  const next = offs.slice();
+  if (ny - nx < EDGE) next.splice(i, 1); else next[i] = [nx, ny];
+  return withOffsets(s, part, next);
+}
+
+/** Close break i: the band is whole there again. */
+export const joinBreak = <T extends DayEdges>(s: T, part: Part, i: number): T => withOffsets(s, part, offsets(s, part).filter((_, k) => k !== i));
+
 export const playSlots = (s: Settings) => windowSlots(s.playStart, s.sleepStart);
-export const workSlots = (s: Settings) => (s.workBeads ? windowSlots(s.sleepEnd, s.playStart) : []);
-/** Every bead on the ring: play, and work too when it is turned on. */
+/** Beads in work time: all of it when work beads are on, otherwise just the breaks cut into it. */
+export const workSlots = (s: Settings) => (s.workBeads ? windowSlots(s.sleepEnd, s.playStart) : s.breaks.work.flatMap((g) => windowSlots(g.from, g.to)));
+/** Every bead on the ring, in the order of the day from wake-up: work (or its breaks), then play. */
 export function slotStarts(s: Settings): number[] {
-  return [...workSlots(s), ...playSlots(s)];
+  return [...workSlots(s), ...playSlots(s)].sort((a, b) => span(s.sleepEnd, a) - span(s.sleepEnd, b));
 }
 
 export function slotAt(s: Settings, m: number): number | null {
@@ -282,6 +388,7 @@ export function sanitize(raw: unknown): Data {
     sleepEnd: num(s.sleepEnd, 0, 1439, d.settings.sleepEnd),
     playStart: num(s.playStart, 0, 1410, d.settings.playStart),
     playEnd: num(s.playEnd, 30, 1440, d.settings.playEnd),
+    breaks: { sleep: [], work: [] },
     theme: THEMES.some((t) => t.id === s.theme) ? s.theme : "citrine",
     onboarded: s.onboarded === true,
     peakView: PEAK_VIEWS.includes(s.peakView) ? s.peakView : "range",
@@ -294,6 +401,9 @@ export function sanitize(raw: unknown): Data {
     if (span(st.sleepStart, st.sleepEnd) < MIN_SLEEP) st.sleepEnd = (st.sleepStart + MIN_SLEEP) % 1440;
     if (span(st.sleepEnd, st.playStart) > span(st.sleepEnd, st.sleepStart) - MIN_PLAY) st.playStart = (st.sleepStart - MIN_PLAY + 1440) % 1440;
     st.playEnd = st.sleepStart;
+    const gaps = (v: unknown): Gap[] => (Array.isArray(v) ? v : []).filter((g): g is Gap =>
+      !!g && [g.from, g.to].every((m) => Number.isInteger(m) && m >= 0 && m < 1440)).slice(0, 24).map((g) => ({ from: g.from, to: g.to }));
+    d.settings = fitBreaks({ ...st, breaks: { sleep: gaps(s.breaks?.sleep), work: gaps(s.breaks?.work) } });
   }
   if (Array.isArray(r.acts)) {
     const acts = r.acts.filter((a: any) => a && typeof a.id === "string" && a.id !== "focus" && typeof a.name === "string").map((a: any) => ({ id: a.id, name: str(a.name, 40), k: num(a.k, 0, 999, 6) }));

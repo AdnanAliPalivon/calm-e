@@ -42,7 +42,7 @@ export function Onboarding() {
 
       {(step === 0 || showDial) && (
         <div className="plate" style={{ maxWidth: step === 0 ? 300 : 260, margin: "14px auto 0", padding: 8, transition: "max-width .5s" }}>
-          <Dial theme={s.theme} sky={step === 0 ? daySky(today, { lat: 47.6062, lon: -122.3321, tz: "America/Los_Angeles" }) : sky} now={now} sleepStart={s.sleepStart} sleepEnd={s.sleepEnd} sleepColour={actColour(s.theme, SLEEP_K)}
+          <Dial theme={s.theme} sky={step === 0 ? daySky(today, { lat: 47.6062, lon: -122.3321, tz: "America/Los_Angeles" }) : sky} now={now} sleepStart={s.sleepStart} sleepEnd={s.sleepEnd} breaks={s.breaks} sleepColour={actColour(s.theme, SLEEP_K)}
             slots={step === 0 || step === 3 ? starts.map((m, i) => ({ m, name: "Session", colour: actColour(s.theme, i % 5), state: null })) : []}
             work={{ from: s.sleepEnd, to: s.playStart, colour: PART[s.theme].work, band: true }} glow={s.glow} moon={null} sunAlt={null}
             sel={null} focus={[]} timer={{ left: TOTAL, total: TOTAL, running: false, name: "Calm-e", colour: actColour(s.theme, 0) }} onPick={noop} onToggle={noop} />

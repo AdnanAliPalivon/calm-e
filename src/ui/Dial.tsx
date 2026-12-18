@@ -10,7 +10,7 @@ import { moonName, type TipKind } from "@/engines/sky";
 import { memo, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import type { DaySky } from "@/engines/sky";
 import { sunUp } from "@/engines/sky";
-import { hm, span, type ThemeId } from "@/domain/model";
+import { bandOf, cutBand, dragBand, dragBreak, duration, hm, joinBreak, netLen, span, type Breaks, type DayEdges, type ThemeId } from "@/domain/model";
 
 export type SkyPart = "day" | "civil" | "astro" | "night" | "sun" | "plan" | "done" | "now" | "pomo" | "sleep";
 
@@ -46,7 +46,55 @@ export interface DialProps {
   tip?: (kind: TipKind) => { title: string; line: string };
   /** Press and hold a bead. */
   onLong?: (m: number) => void;
+  /** Gaps cut into the sleep and work bands. */
+  breaks?: Breaks;
+  /** Hold the sleep or work band to adjust it right on the dial. Leave out for a dial that only shows the day. */
+  onDay?: (next: DayEdges) => void;
+  /** Told when a band starts or stops being adjusted. */
+  onEdit?: (part: Band | null) => void;
 }
+
+export type Band = "sleep" | "work";
+type Grip = "start" | "end" | "move";
+
+/** Signed shortest way round the clock from a to b, in minutes (-720, 720]. */
+const turnDiff = (a: number, b: number) => { const d = span(a, b); return d > 720 ? d - 1440 : d; };
+
+/** What a press on a lifted band takes hold of: one of its ends, a break's edge, the band's middle or a break's middle. */
+export type Target = { kind: "band"; grip: Grip } | { kind: "break"; i: number; grip: Grip };
+
+/**
+ * Find the target under minute m on a band from..to with breaks (absolute minutes, in order).
+ * Near a boundary (within 30 minutes, less on a short piece so its middle stays reachable) you get that edge.
+ */
+export function targetAt(from: number, to: number, breaks: { from: number; to: number }[], m: number): Target | null {
+  const len = span(from, to), o = span(from, m);
+  if (o >= len) {
+    const dS = span(m, from), dE = span(to, m);
+    if (Math.min(dS, dE) > 30) return null;
+    return { kind: "band", grip: dS <= dE ? "start" : "end" };
+  }
+  // the band as pieces and breaks along it; edges[k] is what sits at boundary k
+  const gaps = breaks.map((g) => [span(from, g.from), span(from, g.from) + span(g.from, g.to)] as const);
+  const segs: { x: number; y: number; gap: number | null }[] = [];
+  let cur = 0;
+  gaps.forEach(([x, y], i) => { segs.push({ x: cur, y: x, gap: null }, { x, y, gap: i }); cur = y; });
+  segs.push({ x: cur, y: len, gap: null });
+  const seg = segs.find((g) => o >= g.x && o < g.y) ?? segs[segs.length - 1];
+  const zone = Math.min(30, (seg.y - seg.x) / 3);
+  const edgeAt = (x: number): Target => {
+    if (x === 0) return { kind: "band", grip: "start" };
+    if (x === len) return { kind: "band", grip: "end" };
+    const i = gaps.findIndex(([gx, gy]) => gx === x || gy === x);
+    return { kind: "break", i, grip: gaps[i][0] === x ? "start" : "end" };
+  };
+  if (o - seg.x <= zone) return edgeAt(seg.x);
+  if (seg.y - o <= zone) return edgeAt(seg.y);
+  return seg.gap == null ? { kind: "band", grip: "move" } : { kind: "break", i: seg.gap, grip: "move" };
+}
+
+const sameDay = (a: DayEdges, b: DayEdges) => a.sleepStart === b.sleepStart && a.sleepEnd === b.sleepEnd && a.playStart === b.playStart && JSON.stringify(a.breaks) === JSON.stringify(b.breaks);
+const NO_BREAKS: Breaks = { sleep: [], work: [] };
 
 /** A four-point star at (x, y): long arms r, waist w. */
 export const starPath = (x: number, y: number, r: number, w: number) =>
@@ -159,6 +207,66 @@ function DialImpl(p: DialProps) {
   const [probe, setProbe] = useState<number | null>(null);
   const pressed = useRef<{ id: number; moved: boolean; x: number; y: number } | null>(null);
   const holdT = useRef<number | undefined>(undefined);
+  // Adjusting a band: which one, the day as it is being dragged, and the grip under the finger.
+  const [edit, setEditState] = useState<Band | null>(null);
+  const [draft, setDraft] = useState<DayEdges | null>(null);
+  const grip = useRef<{ id: number; part: Band; t: Target; base: DayEdges; at: number; last: number; total: number; x: number; y: number; tap: boolean } | null>(null);
+  const swallow = useRef(false);
+  // The bands draw themselves in once, when the dial first shows; not again after each edit.
+  const intro = useRef(true);
+  useEffect(() => { const t = window.setTimeout(() => { intro.current = false; }, 1200); return () => window.clearTimeout(t); }, []);
+  const onEditRef = useRef(p.onEdit);
+  onEditRef.current = p.onEdit;
+  const setEdit = (b: Band | null) => { setEditState(b); onEditRef.current?.(b); };
+  const edges: DayEdges = { sleepStart: p.sleepStart, sleepEnd: p.sleepEnd, playStart: p.work?.to ?? p.sleepStart, playEnd: p.sleepStart, breaks: p.breaks ?? NO_BREAKS };
+  const day = draft ?? edges;
+  const bandSpan = (b: Band): [number, number] => (b === "sleep" ? [day.sleepStart, day.sleepEnd] : [day.sleepEnd, day.playStart]);
+  const bandAt = (m: number): Band | null => {
+    if (!p.onDay) return null;
+    if (span(day.sleepStart, m) < span(day.sleepStart, day.sleepEnd)) return "sleep";
+    if (p.work && span(day.sleepEnd, m) < span(day.sleepEnd, day.playStart)) return "work";
+    return null;
+  };
+  // Leave adjusting when the finger lands anywhere off the dial, or Escape.
+  useEffect(() => {
+    if (!edit) return;
+    const away = (e: Event) => { if (!(e.target as Element).closest?.("svg.dial")) setEdit(null); };
+    const esc = (e: globalThis.KeyboardEvent) => { if (e.key === "Escape") setEdit(null); };
+    document.addEventListener("pointerdown", away);
+    document.addEventListener("keydown", esc);
+    return () => { document.removeEventListener("pointerdown", away); document.removeEventListener("keydown", esc); };
+  }, [edit]);
+  useEffect(() => () => onEditRef.current?.(null), []);
+  /** Take hold of what is under the finger. A grip that starts a hold can't also be a tap. */
+  const takeGrip = (e: { pointerId: number; clientX: number; clientY: number }, part: Band, m: number, tap: boolean) => {
+    const [a, b] = bandSpan(part), t = targetAt(a, b, day.breaks[part], m);
+    if (!t) return false;
+    grip.current = { id: e.pointerId, part, t, base: day, at: m, last: m, total: 0, x: e.clientX, y: e.clientY, tap };
+    return true;
+  };
+  const apply = (base: DayEdges, part: Band, t: Target, d: number) =>
+    t.kind === "band" ? dragBand(base, part, t.grip, d) : dragBreak(base, part, t.i, t.grip, d);
+  const dragTo = (m: number, cx: number, cy: number) => {
+    const g = grip.current!;
+    if (Math.hypot(cx - g.x, cy - g.y) > 6) g.tap = false;
+    g.total += turnDiff(g.last, m);
+    g.last = m;
+    const next = apply(g.base, g.part, g.t, g.total);
+    if (!sameDay(next, draft ?? g.base)) { haptic(3); setDraft(next); }
+  };
+  const letGo = () => {
+    const g = grip.current;
+    if (!g) return;
+    grip.current = null;
+    setDraft(null);
+    // A tap on the band cuts a break there; a tap on a break joins the band again.
+    if (g.tap && g.t.grip === "move") {
+      const next = g.t.kind === "band" ? cutBand(edges, g.part, g.at) : joinBreak(edges, g.part, g.t.i);
+      if (!sameDay(next, edges)) { haptic(10); p.onDay?.(next); }
+      return;
+    }
+    if (draft && !sameDay(draft, edges)) p.onDay?.(draft);
+  };
   // Tap a sky mark for a small bubble. Touch circles are larger than the marks but stay
   // on the sky: between the centre (r 67) and the bead ring (r 146), so beads and Focus keep their taps.
   const [tipAt, setTipAt] = useState<{ kind: TipKind; x: number; y: number } | null>(null);
@@ -177,17 +285,19 @@ function DialImpl(p: DialProps) {
     const turn = ((Math.atan2(dx, -dy) / TAU) + 1) % 1;
     return { r, minute: (((turn - 0.5) * 1440) % 1440 + 1440) % 1440 };
   };
-  // Keep the page from scrolling while a finger is on the bead ring (iOS needs a non-passive listener).
+  // Keep the page from scrolling while a finger is on the bead ring or a band (iOS needs a non-passive listener).
+  const owns = useRef<(r: number, m: number) => boolean>(() => false);
+  owns.current = (r, m) => (edit ? r >= 128 && r <= 200 : r >= RING_IN && r <= RING_OUT && (p.slots.length > 0 || bandAt(m) != null));
   useEffect(() => {
     const el = svg.current;
     if (!el) return;
     const stop = (e: TouchEvent) => {
       const t = e.touches[0], q = t && local(t.clientX, t.clientY);
-      if (q && q.r >= RING_IN && q.r <= RING_OUT && p.slots.length) e.preventDefault();
+      if (q && owns.current(q.r, q.minute)) e.preventDefault();
     };
     el.addEventListener("touchstart", stop, { passive: false });
     return () => el.removeEventListener("touchstart", stop);
-  }, [p.slots.length]);
+  }, []);
   const near = probe != null ? nearestSlot(p.slots, probe) : null;
   const lastNear = useRef<number | null>(null);
   useEffect(() => {
@@ -195,21 +305,41 @@ function DialImpl(p: DialProps) {
     lastNear.current = near;
   }, [near]);
   const onDown = (e: PointerEvent<SVGSVGElement>) => {
+    swallow.current = false;
     const q = local(e.clientX, e.clientY);
-    if (!q || q.r < RING_IN || q.r > RING_OUT || !p.slots.length) return;
+    if (!q) return;
+    if (edit) {
+      // While a band is lifted: take an end or its middle; a press anywhere else puts it down.
+      if (q.r >= 128 && q.r <= 200 && takeGrip(e, edit, q.minute, true)) {
+        e.currentTarget.setPointerCapture(e.pointerId);
+        haptic(6);
+      } else { swallow.current = true; setEdit(null); haptic(6); }
+      return;
+    }
+    if (q.r < RING_IN || q.r > RING_OUT) return;
+    // A bead under the finger wins; outside the beads (or past them, at the rim) the band underneath is held.
+    const hit = q.r <= 180 ? nearestSlot(p.slots, q.minute, 20) : null;
+    const band = hit == null ? bandAt(q.minute) : null;
+    if (!p.slots.length && !band) return;
     pressed.current = { id: e.pointerId, moved: false, x: e.clientX, y: e.clientY };
     e.currentTarget.setPointerCapture(e.pointerId);
-    setProbe(q.minute);
+    if (p.slots.length && !band) setProbe(q.minute);
     window.clearTimeout(holdT.current);
-    const hit = nearestSlot(p.slots, q.minute, 20);
     if (p.onLong && hit != null) holdT.current = window.setTimeout(() => {
       if (!pressed.current || pressed.current.moved) return;
       pressed.current = null; setProbe(null); haptic(15); p.onLong!(hit);
+    }, 500);
+    else if (band) holdT.current = window.setTimeout(() => {
+      if (!pressed.current || pressed.current.moved) return;
+      // Lift the band; keep the finger down and it moves (or stretches, from an end) straight away.
+      pressed.current = null; setProbe(null); haptic(15); setEdit(band);
+      takeGrip(e, band, q.minute, false);
     }, 500);
   };
   const onMove = (e: PointerEvent<SVGSVGElement>) => {
     const q = local(e.clientX, e.clientY);
     if (!q) return;
+    if (grip.current?.id === e.pointerId) { dragTo(q.minute, e.clientX, e.clientY); return; }
     if (pressed.current) {
       if (Math.hypot(e.clientX - pressed.current.x, e.clientY - pressed.current.y) > 6) pressed.current.moved = true;
       setProbe(q.minute);
@@ -219,6 +349,7 @@ function DialImpl(p: DialProps) {
   };
   const onUp = (e: PointerEvent<SVGSVGElement>) => {
     window.clearTimeout(holdT.current);
+    if (grip.current) { letGo(); return; }
     if (!pressed.current) return;
     const q = local(e.clientX, e.clientY);
     pressed.current = null;
@@ -229,7 +360,22 @@ function DialImpl(p: DialProps) {
     }
     if (e.pointerType !== "mouse") setProbe(null);
   };
-  const onCancel = () => { window.clearTimeout(holdT.current); pressed.current = null; setProbe(null); };
+  const onCancel = () => { window.clearTimeout(holdT.current); pressed.current = null; setProbe(null); letGo(); };
+  // A press that put a band down doesn't also start the timer or open a bubble.
+  const unlessSwallowed = <A,>(fn: (a: A) => void) => (a: A) => { if (swallow.current) { swallow.current = false; return; } fn(a); };
+  const nudge = (part: Band, t: Target) => (e: KeyboardEvent) => {
+    const step = e.key === "ArrowRight" || e.key === "ArrowUp" ? 15 : e.key === "ArrowLeft" || e.key === "ArrowDown" ? -15 : 0;
+    const to = (next: DayEdges) => { e.preventDefault(); if (!sameDay(next, edges)) p.onDay?.(next); };
+    if (step) to(apply(edges, part, t, step));
+    else if (t.kind === "band" && t.grip === "move" && (e.key === "b" || e.key === "B")) {
+      // cut a break in the middle of the longest piece
+      const [a, b] = bandOf(edges, part), cuts = [a, ...edges.breaks[part].flatMap((g) => [g.from, g.to]), b];
+      let best = 0;
+      for (let k = 0; k < cuts.length; k += 2) if (span(cuts[k], cuts[k + 1]) > span(cuts[best], cuts[best + 1])) best = k;
+      to(cutBand(edges, part, cuts[best] + span(cuts[best], cuts[best + 1]) / 2));
+    } else if (t.kind === "break" && (e.key === "Delete" || e.key === "Backspace")) to(joinBreak(edges, part, t.i));
+    else if (e.key === "Enter" || e.key === "Escape") { e.preventDefault(); setEdit(null); }
+  };
   const probeSlot = near != null ? p.slots.find((x) => x.m === near) : null;
 
   const paint = skyPainter(p.sky);
@@ -275,7 +421,7 @@ function DialImpl(p: DialProps) {
   }, [tipAt?.kind, tipAt?.x, tip?.title]);
   return (
     <div className="dial-wrap">
-    <svg ref={svg} className={probe != null ? "dial probing" : "dial"} onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onCancel} onPointerLeave={(e) => { if (e.pointerType === "mouse" && !pressed.current) setProbe(null); }} role="group" aria-label={`24-hour dial. ${label} Now ${hm(p.now)}.`} viewBox="0 0 360 360">
+    <svg ref={svg} className={`dial${probe != null ? " probing" : ""}${edit ? " editing" : ""}`} onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onCancel} onPointerLeave={(e) => { if (e.pointerType === "mouse" && !pressed.current) setProbe(null); }} role="group" aria-label={`24-hour dial. ${label} Now ${hm(p.now)}.`} viewBox="0 0 360 360">
       <defs>
         <radialGradient id="sunGlow"><stop offset="0" stopColor="#ffe9a8" stopOpacity="0.95" /><stop offset="0.35" stopColor="#ffd36b" stopOpacity="0.55" /><stop offset="1" stopColor="#ffd36b" stopOpacity="0" /></radialGradient>
         <radialGradient id="nightGlow"><stop offset="0" stopColor="#ffffff" stopOpacity="0.7" /><stop offset="1" stopColor="#ffffff" stopOpacity="0" /></radialGradient>
@@ -284,17 +430,60 @@ function DialImpl(p: DialProps) {
       <circle cx={C} cy={C} r={177} fill="rgba(20,45,36,0.035)" />
       <circle cx={C} cy={C} r={160} fill="none" stroke="rgba(20,45,36,0.09)" strokeWidth={18} />
       <circle cx={C} cy={C} r={138} fill="none" stroke="rgba(20,45,36,0.09)" strokeWidth={10} />
-      <path className="draw" pathLength={1} d={arc(160, p.sleepStart, p.sleepEnd)} fill="none" stroke={p.sleepColour} strokeWidth={18} strokeLinecap="round">
-        <title>{`Sleep ${hm(p.sleepStart)} to ${hm(p.sleepEnd)}`}</title>
-      </path>
-      {p.work && span(p.work.from, p.work.to) > 10 && (
-        <path className="draw" pathLength={1} d={arc(160, p.work.from + 4, p.work.to - 4)} fill="none" stroke={p.work.colour} strokeWidth={p.work.band ? 18 : 4} strokeOpacity={p.work.band ? 0.75 : 0.5} strokeLinecap="round" style={{ animationDelay: ".15s" }}>
-          <title>{`Work ${hm(p.work.from)} to ${hm(p.work.to)}`}</title>
-        </path>
-      )}
+      {(["sleep", "work"] as const).map((b) => {
+        if (b === "work" && !p.work) return null;
+        const [from, to] = bandSpan(b), len = span(from, to), on = edit === b, gaps = day.breaks[b];
+        const colour = b === "sleep" ? p.sleepColour : p.work!.colour;
+        const name = b === "sleep" ? "Sleep" : "Work", gapName = b === "sleep" ? "Awake" : "Break";
+        if (b === "work" && len <= 10 && !on) return null;
+        const thin = b === "work" && !p.work!.band && !on;
+        const width = on ? 24 : thin ? 4 : 18, inset = b === "work" ? 4 : 0;
+        // the band in pieces between its breaks: flat where a break cuts it, round at its two ends
+        const cuts = [from + inset, ...gaps.flatMap((g) => [g.from, g.to]), to - inset];
+        const pieces = Array.from({ length: cuts.length / 2 }, (_, k) => arc(160, cuts[2 * k], cuts[2 * k + 1]));
+        const cap = (m: number) => { const q = P(m, 160); return <circle cx={q.x} cy={q.y} r={width / 2} fill={colour} />; };
+        const handle = (key: string, m: number, label: string, t: Target, big: boolean) => {
+          const q = P(m, 160), a = P(m, big ? 153 : 155), z = P(m, big ? 167 : 165);
+          return (
+            <g key={key} className="handle" role="slider" tabIndex={0} aria-label={label} aria-valuemin={0} aria-valuemax={1439} aria-valuenow={m} aria-valuetext={hm(m)} onKeyDown={nudge(b, t)}>
+              <circle cx={q.x} cy={q.y} r={big ? 11 : 8.5} fill="#fffdf7" stroke={colour} strokeWidth={big ? 3 : 2.5} />
+              <line x1={a.x} y1={a.y} x2={z.x} y2={z.y} stroke={colour} strokeWidth={2} strokeLinecap="round" />
+            </g>
+          );
+        };
+        const net = netLen(day, b), more = gaps.length ? ` with ${gaps.length} ${gaps.length > 1 ? "breaks" : "break"}` : "";
+        return (
+          <g key={b} className={on ? "band lifted" : edit ? "band dim" : "band"}>
+            {on && pieces.map((d, k) => <path key={`h${k}`} d={d} fill="none" stroke={colour} strokeWidth={34} strokeOpacity={0.22} strokeLinecap={gaps.length ? "butt" : "round"} pointerEvents="none" />)}
+            <g opacity={b === "sleep" || on ? 1 : thin ? 0.5 : 0.75}
+              {...(p.onDay ? {
+                role: "button", tabIndex: edit && !on ? -1 : 0, "aria-pressed": on,
+                "aria-label": `${name} ${hm(from)} to ${hm(to)}, ${duration(net)}${more}. ${on ? "Arrow keys move it; B cuts a break; Enter when done." : "Press to adjust."}`,
+                onKeyDown: on ? nudge(b, { kind: "band", grip: "move" }) : key(() => setEdit(b)),
+              } : {})}>
+              <title>{`${name} ${hm(from)} to ${hm(to)}`}</title>
+              {pieces.map((d, k) => <path key={k} className={intro.current ? "draw" : undefined} pathLength={1} d={d} fill="none" stroke={colour} strokeWidth={width}
+                strokeLinecap={gaps.length ? "butt" : "round"} style={b === "work" && intro.current ? { animationDelay: ".15s" } : undefined} />)}
+              {gaps.length > 0 && <>{cap(from + inset)}{cap(to - inset)}</>}
+            </g>
+            {on && gaps.map((g, i) => (
+              <path key={`g${i}`} className="gap" d={arc(160, g.from, g.to)} fill="none" stroke={colour} strokeWidth={2} strokeDasharray="2 3" strokeOpacity={0.8}
+                role="button" tabIndex={0} aria-label={`${gapName} ${hm(g.from)} to ${hm(g.to)}. Arrow keys move it; Delete closes it.`} onKeyDown={nudge(b, { kind: "break", i, grip: "move" })} />
+            ))}
+            {on && gaps.flatMap((g, i) => [
+              handle(`s${i}`, g.from, `${gapName} ${i + 1} starts`, { kind: "break", i, grip: "start" }, false),
+              handle(`e${i}`, g.to, `${gapName} ${i + 1} ends`, { kind: "break", i, grip: "end" }, false),
+            ])}
+            {on && handle("start", from, b === "sleep" ? "Bedtime" : "Work starts", { kind: "band", grip: "start" }, true)}
+            {on && handle("end", to, b === "sleep" ? "Wake-up" : "Work ends", { kind: "band", grip: "end" }, true)}
+          </g>
+        );
+      })}
       {p.slots.map((s, i) => {
         const g = probe != null ? lens(circDist(s.m + 12.5, probe)) : 0;
         const pt = P(s.m + 12.5, 160 + 12 * g), on = p.sel === s.m || near === s.m;
+        // beads under a lifted band step aside, so its handles stay clear
+        const under = edit != null && span(bandSpan(edit)[0], s.m) < span(...bandSpan(edit));
         return (
           <circle
             key={s.m}
@@ -307,7 +496,7 @@ function DialImpl(p: DialProps) {
             stroke={on ? "#142d24" : s.state === "missed" ? MISSED : s.colour ? (s.state === "done" ? s.colour : "transparent") : "rgba(20,45,36,0.3)"}
             strokeWidth={s.state === "missed" ? 2.2 : 2}
             strokeDasharray={s.state === "missed" ? "3 2.4" : undefined}
-            style={{ animationDelay: `${0.25 + i * 0.015}s` }}
+            style={{ animationDelay: `${0.25 + i * 0.015}s`, opacity: under ? 0 : undefined }}
             role="button"
             tabIndex={0}
             aria-pressed={on}
@@ -397,9 +586,19 @@ function DialImpl(p: DialProps) {
       })}
       {prog > 0.001 && <line x1={C} y1={C} x2={sub.x} y2={sub.y} stroke={p.timer.colour} strokeWidth={2.4} strokeLinecap="round" pointerEvents="none" className="subhand" />}
       <circle cx={C} cy={C} r={4.5} fill={p.timer.colour} stroke={face} strokeWidth={1.5} pointerEvents="none" />
-      <g role="button" tabIndex={0} aria-label={`${p.timer.name} timer, ${timerText} left. ${p.timer.running ? "Pause" : "Start"}.`} onClick={p.onToggle} onKeyDown={key(p.onToggle)} className="centre">
+      <g role="button" tabIndex={0} aria-label={`${p.timer.name} timer, ${timerText} left. ${p.timer.running ? "Pause" : "Start"}.`} onClick={unlessSwallowed(() => p.onToggle())} onKeyDown={key(p.onToggle)} className="centre">
         <circle cx={C} cy={C} r={62} fill="transparent" />
-        {probeSlot ? (
+        {edit ? (() => {
+          const [from, to] = bandSpan(edit);
+          return (
+            <g pointerEvents="none">
+              <rect x={126} y={138} width={108} height={70} rx={14} fill={rim} />
+              <text x={C} y={156} textAnchor="middle" className="dial-act" fill="#f4efe3">{edit.toUpperCase()}</text>
+              <text x={C} y={176} textAnchor="middle" className="dial-probe" fill="#f4efe3">{`${hm(from)}–${hm(to)}`}</text>
+              <text x={C} y={196} textAnchor="middle" className="dial-sub" fill="#f4efe3" fillOpacity={0.8}>{duration(netLen(day, edit)) + (day.breaks[edit].length ? ` · ${day.breaks[edit].length} ${day.breaks[edit].length > 1 ? "breaks" : "break"}` : "")}</text>
+            </g>
+          );
+        })() : probeSlot ? (
           <g pointerEvents="none">
             <rect x={138} y={149} width={84} height={48} rx={12} fill={rim} />
             <text x={C} y={167} textAnchor="middle" className="dial-act" fill="#f4efe3">{probeSlot.name.toUpperCase()}</text>
@@ -411,7 +610,7 @@ function DialImpl(p: DialProps) {
       </g>
       {marks.map((k) => (
         <circle key={k.kind} className="sky-hit" cx={k.x} cy={k.y} r={k.r} fill="transparent" role="button" tabIndex={0} aria-label={`${k.label}: what is it?`}
-          onClick={tapMark} onKeyDown={key(() => setTipAt({ kind: k.kind, x: k.x, y: k.y }))} />
+          onClick={unlessSwallowed(tapMark)} onKeyDown={key(() => setTipAt({ kind: k.kind, x: k.x, y: k.y }))} />
       ))}
     </svg>
       {tip && tipAt && (
