@@ -93,7 +93,7 @@ export function targetAt(from: number, to: number, breaks: { from: number; to: n
   return seg.gap == null ? { kind: "band", grip: "move" } : { kind: "break", i: seg.gap, grip: "move" };
 }
 
-const sameDay = (a: DayEdges, b: DayEdges) => a.sleepStart === b.sleepStart && a.sleepEnd === b.sleepEnd && a.playStart === b.playStart && JSON.stringify(a.breaks) === JSON.stringify(b.breaks);
+const sameDay = (a: DayEdges, b: DayEdges) => a.sleepStart === b.sleepStart && a.sleepEnd === b.sleepEnd && a.workStart === b.workStart && a.playStart === b.playStart && JSON.stringify(a.breaks) === JSON.stringify(b.breaks);
 const NO_BREAKS: Breaks = { sleep: [], work: [] };
 
 /** A four-point star at (x, y): long arms r, waist w. */
@@ -218,13 +218,13 @@ function DialImpl(p: DialProps) {
   const onEditRef = useRef(p.onEdit);
   onEditRef.current = p.onEdit;
   const setEdit = (b: Band | null) => { setEditState(b); onEditRef.current?.(b); };
-  const edges: DayEdges = { sleepStart: p.sleepStart, sleepEnd: p.sleepEnd, playStart: p.work?.to ?? p.sleepStart, playEnd: p.sleepStart, breaks: p.breaks ?? NO_BREAKS };
+  const edges: DayEdges = { sleepStart: p.sleepStart, sleepEnd: p.sleepEnd, workStart: p.work?.from ?? p.sleepEnd, playStart: p.work?.to ?? p.sleepStart, playEnd: p.sleepStart, breaks: p.breaks ?? NO_BREAKS };
   const day = draft ?? edges;
-  const bandSpan = (b: Band): [number, number] => (b === "sleep" ? [day.sleepStart, day.sleepEnd] : [day.sleepEnd, day.playStart]);
+  const bandSpan = (b: Band): [number, number] => (b === "sleep" ? [day.sleepStart, day.sleepEnd] : [day.workStart, day.playStart]);
   const bandAt = (m: number): Band | null => {
     if (!p.onDay) return null;
     if (span(day.sleepStart, m) < span(day.sleepStart, day.sleepEnd)) return "sleep";
-    if (p.work && span(day.sleepEnd, m) < span(day.sleepEnd, day.playStart)) return "work";
+    if (p.work && span(day.workStart, m) < span(day.workStart, day.playStart)) return "work";
     return null;
   };
   // Leave adjusting when the finger lands anywhere off the dial, or Escape.

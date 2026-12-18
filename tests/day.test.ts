@@ -146,53 +146,75 @@ describe("when the moon is drawn", () => {
 });
 
 describe("dragging the sleep and work bands on the dial", () => {
-  // defaults: bed 22:30, wake 06:00, play from 17:30
-  it("stretches sleep by its wake-up end; work gives the time", () => {
-    const s = dragBand(base(), "sleep", "end", 60);
-    expect([s.sleepStart, s.sleepEnd, s.playStart]).toEqual([1350, 420, 1050]);
+  // defaults: bed 22:30, wake 06:00, work 06:00–17:30 (touching sleep), free 17:30–22:30
+  const free = (s: ReturnType<typeof base>) => [span(s.sleepEnd, s.workStart), span(s.playStart, s.sleepStart)];
+  it("shrinking sleep from wake-up leaves free time with beads; work stays put", () => {
+    const s = dragBand(base(), "sleep", "end", -60);
+    expect([s.sleepStart, s.sleepEnd, s.workStart, s.playStart]).toEqual([1350, 300, 360, 1050]);
+    expect(free(s)).toEqual([60, 300]);
+    expect(slotStarts(s)).toEqual(expect.arrayContaining([300, 330]));
     expect(total(s)).toBe(1440);
   });
-  it("stretches sleep by its bedtime end; play gives the time", () => {
-    const s = dragBand(base(), "sleep", "start", -60);
-    expect([s.sleepStart, s.sleepEnd]).toEqual([1290, 360]);
-    expect(playLen(s)).toBe(playLen(base()) - 60);
+  it("shrinking work from its start leaves free time too; sleep stays put", () => {
+    const s = dragBand(base(), "work", "start", 90);
+    expect([s.sleepEnd, s.workStart, s.playStart]).toEqual([360, 450, 1050]);
+    expect(slotStarts(s)).toEqual(expect.arrayContaining([360, 390, 420]));
   });
-  it("moves sleep whole: same length, work and play trade around it", () => {
-    const s = dragBand(base(), "sleep", "move", 60);
-    expect([s.sleepStart, s.sleepEnd, s.playStart]).toEqual([1410, 420, 1050]);
+  it("shrinking work from its end gives free time, not sleep", () => {
+    const s = dragBand(base(), "work", "end", -60);
+    expect([s.playStart, s.sleepStart]).toEqual([990, 1350]);
+    expect(free(s)).toEqual([0, 360]);
+  });
+  it("a band stretches only into free time, never over the other band", () => {
+    expect(dragBand(base(), "sleep", "end", 60)).toEqual(base()); // work starts at wake-up
+    const s = dragBand(base(), "sleep", "end", -120);
+    expect(dragBand(s, "sleep", "end", 60).sleepEnd).toBe(300);
+    expect(dragBand(s, "sleep", "end", 500).sleepEnd).toBe(360);
+    expect(dragBand(s, "work", "start", -500).workStart).toBe(240);
+    expect(dragBand(base(), "sleep", "start", -60).sleepStart).toBe(1290);
+  });
+  it("moves sleep whole within the free time around it, at the same length", () => {
+    const s = dragBand(base(), "sleep", "move", -60);
+    expect([s.sleepStart, s.sleepEnd, s.workStart]).toEqual([1290, 300, 360]);
     expect(sleepLen(s)).toBe(sleepLen(base()));
-    expect(total(s)).toBe(1440);
+    expect(dragBand(base(), "sleep", "move", 60)).toEqual(base());
   });
-  it("moves sleep only as far as play keeps 30 minutes and work runs out", () => {
-    const back = dragBand(base(), "sleep", "move", -2000);
-    expect(playLen(back)).toBe(30);
-    expect(sleepLen(back)).toBe(sleepLen(base()));
-    const on = dragBand(base(), "sleep", "move", 2000);
-    expect(workLen(on)).toBe(0);
-    expect(sleepLen(on)).toBe(sleepLen(base()));
-  });
-  it("moves work whole: same length, sleep and play trade around it", () => {
+  it("moves work whole within the free time around it, at the same length", () => {
     const s = dragBand(base(), "work", "move", 60);
-    expect([s.sleepEnd, s.playStart, s.sleepStart]).toEqual([420, 1110, 1350]);
+    expect([s.sleepEnd, s.workStart, s.playStart, s.sleepStart]).toEqual([360, 420, 1110, 1350]);
     expect(workLen(s)).toBe(workLen(base()));
-    expect(sleepLen(dragBand(base(), "work", "move", -2000))).toBe(180);
-    expect(playLen(dragBand(base(), "work", "move", 2000))).toBe(30);
+    expect(dragBand(base(), "work", "move", -60)).toEqual(base());
   });
-  it("stretches work by either end", () => {
-    expect(dragBand(base(), "work", "end", -60).playStart).toBe(990);
-    expect(dragBand(base(), "work", "start", 30).sleepEnd).toBe(390);
+  it("always keeps 30 minutes free", () => {
+    const s = dragBand(base(), "work", "end", 2000);
+    expect(playLen(s)).toBe(30);
+    // work's end reaches bedtime; the hour free after waking is on the far side of work, so it stays
+    expect(playLen(dragBand(dragBand(base(), "sleep", "end", -60), "work", "end", 2000))).toBe(60);
   });
   it("snaps to quarter hours and always keeps 24 hours", () => {
-    expect(dragBand(base(), "sleep", "move", 7)).toEqual(base());
-    expect(dragBand(base(), "sleep", "move", 8).sleepStart).toBe(1365);
+    expect(dragBand(base(), "sleep", "move", -7)).toEqual(base());
+    expect(dragBand(base(), "sleep", "move", -8).sleepStart).toBe(1335);
     for (const part of ["sleep", "work"] as const) for (const grip of ["start", "end", "move"] as const)
       for (let d = -1500; d <= 1500; d += 97) {
-        const s = dragBand(base(), part, grip, d);
+        const s = dragBand(dragBand(base(), "sleep", "end", -60), part, grip, d);
         expect(total(s)).toBe(1440);
         expect(sleepLen(s)).toBeGreaterThanOrEqual(180);
         expect(playLen(s)).toBeGreaterThanOrEqual(30);
+        expect(span(s.sleepStart, s.sleepEnd) + span(s.sleepEnd, s.workStart) + span(s.workStart, s.playStart) + span(s.playStart, s.sleepStart)).toBe(1440);
         expect(s.playEnd).toBe(s.sleepStart);
       }
+  });
+  it("Settings keep the free time after waking when lengths or wake-up change", () => {
+    const s = dragBand(base(), "sleep", "end", -60); // wake 05:00, work 06:00
+    expect(setWake(s, 360).workStart).toBe(420);
+    expect(setLength(s, "work", 600).workStart).toBe(360);
+    expect(setLength(s, "work", 600).playStart).toBe(960);
+    expect(total(setLength(s, "sleep", 600))).toBe(1440);
+  });
+  it("old saved days have work starting at wake-up", () => {
+    expect(sanitize({ settings: { sleepStart: 1350, sleepEnd: 360, playStart: 1050 } }).settings.workStart).toBe(360);
+    expect(sanitize({ settings: { sleepStart: 1350, sleepEnd: 300, workStart: 360, playStart: 1050 } }).settings.workStart).toBe(360);
+    expect(sanitize({ settings: { sleepStart: 1350, sleepEnd: 300, workStart: 1200, playStart: 1050 } }).settings.workStart).toBe(300);
   });
 });
 
@@ -201,7 +223,7 @@ describe("breaks cut into the sleep and work bands", () => {
   const ok = (s: ReturnType<typeof base>) => {
     expect(total(s)).toBe(1440);
     for (const part of ["sleep", "work"] as const) {
-      const [a, b] = part === "sleep" ? [s.sleepStart, s.sleepEnd] : [s.sleepEnd, s.playStart];
+      const [a, b] = part === "sleep" ? [s.sleepStart, s.sleepEnd] : [s.workStart, s.playStart];
       let last = 0;
       for (const g of s.breaks[part]) {
         const x = span(a, g.from), y = x + span(g.from, g.to);
@@ -217,7 +239,7 @@ describe("breaks cut into the sleep and work bands", () => {
     const s = cutBand(base(), "work", 720);
     expect(s.breaks.work).toEqual([{ from: 690, to: 750 }]);
     expect(netLen(s, "work")).toBe(workLen(base()) - 60);
-    expect([s.sleepEnd, s.playStart]).toEqual([360, 1050]);
+    expect([s.sleepEnd, s.workStart, s.playStart]).toEqual([360, 360, 1050]);
     ok(s);
   });
   it("a cut near an end stays inside the band, with a piece of band left", () => {
@@ -229,7 +251,7 @@ describe("breaks cut into the sleep and work bands", () => {
     expect(cutBand(s, "work", 720)).toEqual(s);
     expect(cutBand(base(), "work", 1200)).toEqual(base());
     const short = dragBand(base(), "work", "end", -(workLen(base()) - 30));
-    expect(cutBand(short, "work", short.sleepEnd + 15)).toEqual(short);
+    expect(cutBand(short, "work", short.workStart + 15)).toEqual(short);
   });
   it("free hours in work get beads; work beads don't double them", () => {
     const s = cutBand(base(), "work", 720);
@@ -259,6 +281,7 @@ describe("breaks cut into the sleep and work bands", () => {
   it("breaks ride along when their band moves, and with wake-up", () => {
     const s = cutBand(base(), "work", 720);
     expect(dragBand(s, "work", "move", 60).breaks.work).toEqual([{ from: 750, to: 810 }]);
+    expect(dragBand(s, "work", "move", 60).sleepEnd).toBe(360);
     expect(setWake(s, 420).breaks.work).toEqual([{ from: 750, to: 810 }]);
     const n = cutBand(base(), "sleep", 120);
     expect(n.breaks.sleep).toEqual([{ from: 90, to: 150 }]);

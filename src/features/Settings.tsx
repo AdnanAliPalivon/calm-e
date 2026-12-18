@@ -116,7 +116,7 @@ function DayPreview() {
   return (
     <div className="day-preview" aria-hidden="true">
       <Dial theme={s.theme} sky={sky} now={now} sleepStart={s.sleepStart} sleepEnd={s.sleepEnd} breaks={s.breaks} sleepColour={actColour(s.theme, SLEEP_K)}
-        work={{ from: s.sleepEnd, to: s.playStart, colour: PART[s.theme].work, band: !s.workBeads }} glow={false} moon={null} sunAlt={null}
+        work={{ from: s.workStart, to: s.playStart, colour: PART[s.theme].work, band: !s.workBeads }} glow={false} moon={null} sunAlt={null}
         slots={slots} sel={null} focus={[]} timer={{ left: TOTAL, total: TOTAL, running: false, name: "", colour: actColour(s.theme, 0) }} onPick={noop} onToggle={noop} />
     </div>
   );

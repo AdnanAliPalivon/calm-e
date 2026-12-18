@@ -44,7 +44,7 @@ export function Onboarding() {
         <div className="plate" style={{ maxWidth: step === 0 ? 300 : 260, margin: "14px auto 0", padding: 8, transition: "max-width .5s" }}>
           <Dial theme={s.theme} sky={step === 0 ? daySky(today, { lat: 47.6062, lon: -122.3321, tz: "America/Los_Angeles" }) : sky} now={now} sleepStart={s.sleepStart} sleepEnd={s.sleepEnd} breaks={s.breaks} sleepColour={actColour(s.theme, SLEEP_K)}
             slots={step === 0 || step === 3 ? starts.map((m, i) => ({ m, name: "Session", colour: actColour(s.theme, i % 5), state: null })) : []}
-            work={{ from: s.sleepEnd, to: s.playStart, colour: PART[s.theme].work, band: true }} glow={s.glow} moon={null} sunAlt={null}
+            work={{ from: s.workStart, to: s.playStart, colour: PART[s.theme].work, band: true }} glow={s.glow} moon={null} sunAlt={null}
             sel={null} focus={[]} timer={{ left: TOTAL, total: TOTAL, running: false, name: "Calm-e", colour: actColour(s.theme, 0) }} onPick={noop} onToggle={noop} />
         </div>
       )}
@@ -110,7 +110,7 @@ export function Onboarding() {
             <svg className="pop" aria-hidden="true" width="96" height="96" viewBox="0 0 96 96"><circle cx="48" cy="48" r="46" fill="var(--accent)" /><path className="draw" pathLength={1} d="M28 50l13 13 27-29" fill="none" stroke="var(--accent-ink)" strokeWidth="7" strokeLinecap="round" strokeLinejoin="round" /></svg>
             <h1 style={{ margin: "20px 0 0", font: "700 32px/1.1 var(--title)" }}>You’re set, {s.name.trim()}</h1>
             <div className="card" style={{ margin: "20px 0 0", textAlign: "left" }}>
-              {[["Name", s.name.trim()], ["Passcode", lk.state === "open" ? "On" : "Off"], ["Location", s.location?.name ?? "Not set"], ["Sleep", `${hm(s.sleepStart)}–${hm(s.sleepEnd)} · ${duration(sleepLen(s))}`], ["Work", `${hm(s.sleepEnd)}–${hm(s.playStart)} · ${duration(workLen(s))}`], ["Play", `${duration(playLen(s))} · ${starts.length} beads`]].map(([k, v]) => <div key={k} className="row"><span style={{ flex: 1 }}>{k}</span><span className="muted" style={{ textAlign: "right" }}>{v}</span></div>)}
+              {[["Name", s.name.trim()], ["Passcode", lk.state === "open" ? "On" : "Off"], ["Location", s.location?.name ?? "Not set"], ["Sleep", `${hm(s.sleepStart)}–${hm(s.sleepEnd)} · ${duration(sleepLen(s))}`], ["Work", `${hm(s.workStart)}–${hm(s.playStart)} · ${duration(workLen(s))}`], ["Play", `${duration(playLen(s))} · ${starts.length} beads`]].map(([k, v]) => <div key={k} className="row"><span style={{ flex: 1 }}>{k}</span><span className="muted" style={{ textAlign: "right" }}>{v}</span></div>)}
             </div>
             <p className="muted" style={{ fontSize: 15, marginTop: 16 }}>Tip: in Safari, tap Share, then Add to Home Screen, to open Calm-e like an app.</p>
           </div>

@@ -588,7 +588,7 @@ test.describe("the sleep and work bands are adjusted on the dial itself", () => 
     await page.mouse.up();
   };
 
-  test("hold sleep, stretch it from wake-up, move it whole, and Settings agrees", async ({ page }, info) => {
+  test("shrink sleep from wake-up: free beads appear before work; work stays put", async ({ page }, info) => {
     test.skip(info.project.name !== "desktop", "mouse hold");
     await onboard(page);
     const sleep = page.getByRole("button", { name: /^Sleep \d\d:\d\d to \d\d:\d\d/ });
@@ -598,22 +598,31 @@ test.describe("the sleep and work bands are adjusted on the dial itself", () => 
     await page.mouse.move(p.x, p.y); await page.mouse.down(); await page.waitForTimeout(700); await page.mouse.up();
     await expect(page.getByRole("slider", { name: "Wake-up" })).toHaveAttribute("aria-valuetext", "06:00");
     await expect(page.getByText(/Drag an end of sleep to stretch it/)).toBeVisible();
-    // stretch: wake-up from 06:00 to 07:00
+    // wake-up can't go later: work starts at 06:00
     await drag(page, 360, 420);
-    await expect(page.getByRole("slider", { name: "Wake-up" })).toHaveAttribute("aria-valuetext", "07:00");
+    await expect(page.getByRole("slider", { name: "Wake-up" })).toHaveAttribute("aria-valuetext", "06:00");
+    // shrink: wake-up from 06:00 to 05:00
+    await drag(page, 360, 300);
+    await expect(page.getByRole("slider", { name: "Wake-up" })).toHaveAttribute("aria-valuetext", "05:00");
     await expect(page.getByRole("slider", { name: "Bedtime" })).toHaveAttribute("aria-valuetext", "22:30");
-    // move the whole band an hour later from its middle
-    await drag(page, 165, 225);
-    await expect(page.getByRole("slider", { name: "Bedtime" })).toHaveAttribute("aria-valuetext", "23:30");
-    await expect(page.getByRole("slider", { name: "Wake-up" })).toHaveAttribute("aria-valuetext", "08:00");
-    // a tap off the ring puts it down, and does not start the timer
+    // put it down: an hour of beads before work, and work still starts at 06:00
     await page.getByRole("button", { name: /timer, 25 min left\. Start\./ }).click();
     await expect(page.getByRole("slider", { name: "Wake-up" })).toHaveCount(0);
     await expect(page.getByRole("button", { name: /timer, 25 min left\. Start\./ })).toBeVisible();
+    await expect(page.getByRole("button", { name: /^Open session, 05:00 to/ })).toBeVisible();
+    await expect(page.getByRole("button", { name: /^Open session, 05:30 to/ })).toBeVisible();
+    await expect(page.getByRole("button", { name: /^Work 06:00 to 17:30/ })).toBeVisible();
+    // lift it again and move it whole an hour later, into that free time
+    const q = await at(page, 60);
+    await page.mouse.move(q.x, q.y); await page.mouse.down(); await page.waitForTimeout(700); await page.mouse.up();
+    await drag(page, 105, 165);
+    await expect(page.getByRole("slider", { name: "Bedtime" })).toHaveAttribute("aria-valuetext", "23:30");
+    await expect(page.getByRole("slider", { name: "Wake-up" })).toHaveAttribute("aria-valuetext", "06:00");
+    await page.keyboard.press("Escape");
     await page.reload();
-    await expect(sleep).toHaveAccessibleName(/^Sleep 23:30 to 08:00, 8 h 30 min/);
+    await expect(sleep).toHaveAccessibleName(/^Sleep 23:30 to 06:00, 6 h 30 min/);
     await settings(page, "Your day");
-    await expect(page.getByText("Bed 23:30 → wake 08:00")).toBeVisible();
+    await expect(page.getByText("Bed 23:30 → wake 06:00")).toBeVisible();
   });
 
   test("tap the lifted work band to cut a break, widen it, get beads in it, then close it", async ({ page }, info) => {

@@ -127,7 +127,7 @@ export function Today() {
             sleepEnd={s.sleepEnd}
             sleepColour={actColour(theme, SLEEP_K)}
             breaks={s.breaks}
-            work={{ from: s.sleepEnd, to: s.playStart, colour: part.work, band: !s.workBeads }}
+            work={{ from: s.workStart, to: s.playStart, colour: part.work, band: !s.workBeads }}
             glow={s.glow}
             moon={moonUp ? moon : null}
             sunAlt={sunAlt}
@@ -211,7 +211,7 @@ export function Today() {
       </div>
 
       <Sheet open={sheet === "guide"} title="The dial" onClose={() => setSheet(null)}>
-        <Guide sky={sky} place={s.location?.name ?? null} now={now} sleep={[s.sleepStart, s.sleepEnd]} work={[s.sleepEnd, s.playStart]} play={[s.playStart, s.sleepStart]} net={{ sleep: netLen(s, "sleep"), work: netLen(s, "work") }}
+        <Guide sky={sky} place={s.location?.name ?? null} now={now} sleep={[s.sleepStart, s.sleepEnd]} work={[s.workStart, s.playStart]} play={[s.playStart, s.sleepStart]} net={{ sleep: netLen(s, "sleep"), work: netLen(s, "work") }}
           colours={{ ...part, act: colourOf(tAct) }} moon={moon} />
       </Sheet>
       <Sheet open={sheet === "history"} title={t("history")} onClose={() => setSheet(null)}>
